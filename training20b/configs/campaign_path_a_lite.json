@@ -1,0 +1,192 @@
+{
+  "initial_checkpoint": "../../step-00014500.pt",
+  "initial_checkpoint_sha256": "60d60f2ea368574612852a671550527c149e1bad2f2a6a34ccd8c9f2266c7ab2",
+  "data_root": "../../data/20b",
+  "tokenizer_path": "../../assets/tokenizer",
+  "output_dir": "../../runs/20b",
+  "additional_tokens": 20000000000,
+  "seed": 1337,
+  "loss_chunk_tokens": 256,
+  "save_every_seconds": 1800,
+  "keep_snapshots": 2,
+  "eval_every_tokens": 250000000,
+  "validation_batches": 3,
+  "max_short_nll_regression": 0.2,
+  "phases": [
+    {
+      "name": "foundation",
+      "tokens": 15000000000,
+      "sequence_length": 2048,
+      "mode": "pretrain",
+      "sources": {
+        "books": 0.025,
+        "cosmopedia": 0.075,
+        "cpp": 0.02,
+        "java": 0.01,
+        "javascript": 0.04,
+        "math": 0.25,
+        "python": 0.1,
+        "rust": 0.01,
+        "typescript": 0.02,
+        "web": 0.45
+      },
+      "rope_factor": 1,
+      "tokens_per_update": 131072,
+      "depths": [
+        4,
+        6,
+        8
+      ],
+      "depth_weights": [
+        0.5,
+        0.35,
+        0.15
+      ],
+      "backprop_depth": 8,
+      "start_lr": 3e-05,
+      "peak_lr": 0.0001,
+      "min_lr": 0.0001,
+      "warmup_tokens": 20000000,
+      "decay_start_fraction": 1.0,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    },
+    {
+      "name": "anneal",
+      "tokens": 4250000000,
+      "sequence_length": 2048,
+      "mode": "pretrain",
+      "sources": {
+        "books": 0.02,
+        "cosmopedia": 0.12,
+        "cpp": 0.02,
+        "java": 0.005,
+        "javascript": 0.03,
+        "math": 0.36,
+        "python": 0.22,
+        "rust": 0.005,
+        "typescript": 0.02,
+        "web": 0.2
+      },
+      "rope_factor": 1,
+      "tokens_per_update": 131072,
+      "depths": [
+        4,
+        6,
+        8
+      ],
+      "depth_weights": [
+        0.25,
+        0.45,
+        0.3
+      ],
+      "backprop_depth": 8,
+      "start_lr": 0.0001,
+      "peak_lr": 0.0001,
+      "min_lr": 1e-05,
+      "warmup_tokens": 0,
+      "decay_start_fraction": 0.0,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    },
+    {
+      "name": "context_8k",
+      "tokens": 500000000,
+      "sequence_length": 8192,
+      "mode": "long",
+      "sources": {
+        "books": 0.55,
+        "python": 0.15,
+        "web": 0.3
+      },
+      "rope_factor": 4.0,
+      "tokens_per_update": 131072,
+      "depths": [
+        4,
+        6,
+        8
+      ],
+      "depth_weights": [
+        0.5,
+        0.35,
+        0.15
+      ],
+      "backprop_depth": 8,
+      "start_lr": 1e-05,
+      "peak_lr": 2.5e-05,
+      "min_lr": 1e-05,
+      "warmup_tokens": 20000000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0.35
+    },
+    {
+      "name": "instruction_2k",
+      "tokens": 200000000,
+      "sequence_length": 2048,
+      "mode": "sft",
+      "sources": {
+        "chat": 0.405,
+        "code_sft": 0.15,
+        "constraints": 0.035,
+        "math_cot": 0.15,
+        "math_sft": 0.11,
+        "writing": 0.15
+      },
+      "rope_factor": 1,
+      "tokens_per_update": 32768,
+      "depths": [
+        4,
+        6,
+        8
+      ],
+      "depth_weights": [
+        0.25,
+        0.35,
+        0.4
+      ],
+      "backprop_depth": 8,
+      "start_lr": 2e-06,
+      "peak_lr": 1.5e-05,
+      "min_lr": 2e-06,
+      "warmup_tokens": 10000000,
+      "decay_start_fraction": 0.5,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    },
+    {
+      "name": "instruction_8k",
+      "tokens": 50000000,
+      "sequence_length": 8192,
+      "mode": "sft",
+      "sources": {
+        "chat": 0.2,
+        "code_sft": 0.2,
+        "constraints": 0.15,
+        "math_cot": 0.1,
+        "math_sft": 0.15,
+        "writing": 0.2
+      },
+      "rope_factor": 4.0,
+      "tokens_per_update": 32768,
+      "depths": [
+        4,
+        6,
+        8
+      ],
+      "depth_weights": [
+        0.25,
+        0.35,
+        0.4
+      ],
+      "backprop_depth": 8,
+      "start_lr": 2e-06,
+      "peak_lr": 6e-06,
+      "min_lr": 1e-06,
+      "warmup_tokens": 2500000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    }
+  ]
+}

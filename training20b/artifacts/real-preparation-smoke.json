@@ -1,0 +1,38 @@
+[
+  {
+    "resume_exact": true,
+    "source": "chat",
+    "split": "train",
+    "tokens": 10025
+  },
+  {
+    "resume_exact": true,
+    "source": "chat",
+    "split": "validation",
+    "tokens": 493
+  },
+  {
+    "resume_exact": true,
+    "source": "web",
+    "split": "train",
+    "tokens": 10099
+  },
+  {
+    "resume_exact": true,
+    "source": "web",
+    "split": "validation",
+    "tokens": 845
+  },
+  {
+    "resume_exact": true,
+    "source": "python",
+    "split": "train",
+    "tokens": 10277
+  },
+  {
+    "resume_exact": true,
+    "source": "python",
+    "split": "validation",
+    "tokens": 177
+  }
+]

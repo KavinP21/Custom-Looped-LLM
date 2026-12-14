@@ -1,0 +1,256 @@
+[
+  {
+    "columns": [
+      "category",
+      "conversation_tokens",
+      "difficulty",
+      "messages",
+      "quality",
+      "reward_model_score"
+    ],
+    "dataset": "HuggingFaceTB/smoltalk",
+    "first_record_tokens": 1295,
+    "ok": true,
+    "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+    "source": "writing"
+  },
+  {
+    "columns": [
+      "messages"
+    ],
+    "dataset": "HuggingFaceTB/smoltalk",
+    "first_record_tokens": 445,
+    "ok": true,
+    "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+    "source": "constraints"
+  },
+  {
+    "columns": [
+      "messages",
+      "type"
+    ],
+    "dataset": "HuggingFaceTB/smoltalk",
+    "first_record_tokens": 124,
+    "ok": true,
+    "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+    "source": "math_sft"
+  },
+  {
+    "columns": [
+      "messages",
+      "source"
+    ],
+    "dataset": "HuggingFaceTB/smoltalk",
+    "first_record_tokens": 1306,
+    "ok": true,
+    "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+    "source": "math_cot"
+  },
+  {
+    "columns": [
+      "messages"
+    ],
+    "dataset": "HuggingFaceTB/smoltalk",
+    "first_record_tokens": 256,
+    "ok": true,
+    "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+    "source": "code_sft"
+  },
+  {
+    "columns": [
+      "messages",
+      "source"
+    ],
+    "dataset": "HuggingFaceTB/smol-smoltalk",
+    "first_record_tokens": 830,
+    "ok": true,
+    "revision": "f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc",
+    "source": "chat"
+  },
+  {
+    "columns": [
+      "dump",
+      "file_path",
+      "id",
+      "int_score",
+      "language",
+      "language_score",
+      "score",
+      "text",
+      "token_count",
+      "url"
+    ],
+    "dataset": "HuggingFaceFW/fineweb-edu",
+    "first_record_tokens": 810,
+    "ok": true,
+    "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+    "source": "web"
+  },
+  {
+    "columns": [
+      "char_count",
+      "content_mime_type",
+      "crawl",
+      "fetch_time",
+      "int_score",
+      "language",
+      "language_score",
+      "metadata",
+      "score",
+      "snapshot_type",
+      "text",
+      "token_count",
+      "url",
+      "warc_filename",
+      "warc_record_length",
+      "warc_record_offset"
+    ],
+    "dataset": "HuggingFaceTB/finemath",
+    "first_record_tokens": 537,
+    "ok": true,
+    "revision": "e92b25a616738fe95dc186b64dfb19f9c8525594",
+    "source": "math"
+  },
+  {
+    "columns": [
+      "blob_id",
+      "detected_licenses",
+      "int_score",
+      "language",
+      "length_bytes",
+      "license_type",
+      "path",
+      "repo_name",
+      "score",
+      "src_encoding"
+    ],
+    "dataset": "HuggingFaceTB/stack-edu",
+    "first_record_tokens": 59,
+    "ok": true,
+    "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+    "source": "python"
+  },
+  {
+    "columns": [
+      "blob_id",
+      "detected_licenses",
+      "int_score",
+      "language",
+      "length_bytes",
+      "license_type",
+      "path",
+      "repo_name",
+      "score",
+      "src_encoding"
+    ],
+    "dataset": "HuggingFaceTB/stack-edu",
+    "first_record_tokens": 1260,
+    "ok": true,
+    "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+    "source": "javascript"
+  },
+  {
+    "columns": [
+      "blob_id",
+      "detected_licenses",
+      "int_score",
+      "language",
+      "length_bytes",
+      "license_type",
+      "path",
+      "repo_name",
+      "score",
+      "src_encoding"
+    ],
+    "dataset": "HuggingFaceTB/stack-edu",
+    "first_record_tokens": 268,
+    "ok": true,
+    "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+    "source": "typescript"
+  },
+  {
+    "columns": [
+      "blob_id",
+      "detected_licenses",
+      "int_score",
+      "language",
+      "length_bytes",
+      "license_type",
+      "path",
+      "repo_name",
+      "score",
+      "src_encoding"
+    ],
+    "dataset": "HuggingFaceTB/stack-edu",
+    "first_record_tokens": 140,
+    "ok": true,
+    "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+    "source": "cpp"
+  },
+  {
+    "columns": [
+      "blob_id",
+      "detected_licenses",
+      "int_score",
+      "language",
+      "length_bytes",
+      "license_type",
+      "path",
+      "repo_name",
+      "score",
+      "src_encoding"
+    ],
+    "dataset": "HuggingFaceTB/stack-edu",
+    "first_record_tokens": 383,
+    "ok": true,
+    "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+    "source": "java"
+  },
+  {
+    "columns": [
+      "blob_id",
+      "detected_licenses",
+      "int_score",
+      "language",
+      "length_bytes",
+      "license_type",
+      "path",
+      "repo_name",
+      "score",
+      "src_encoding"
+    ],
+    "dataset": "HuggingFaceTB/stack-edu",
+    "first_record_tokens": 2897,
+    "ok": true,
+    "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+    "source": "rust"
+  },
+  {
+    "columns": [
+      "audience",
+      "format",
+      "prompt",
+      "seed_data",
+      "text",
+      "token_length"
+    ],
+    "dataset": "HuggingFaceTB/smollm-corpus",
+    "first_record_tokens": 715,
+    "ok": true,
+    "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+    "source": "cosmopedia"
+  },
+  {
+    "columns": [
+      "publication_date",
+      "short_book_title",
+      "text",
+      "url"
+    ],
+    "dataset": "emozilla/pg19",
+    "first_record_tokens": 1247333,
+    "ok": true,
+    "revision": "c021754c8e01c5b1cc83a1f549c1f97fbbb756b8",
+    "source": "books"
+  }
+]

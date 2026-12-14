@@ -1,0 +1,130 @@
+{
+  "metadata": {
+    "device": "mps",
+    "timestamp": 1794873300.0,
+    "hardware": "Apple M3 Max (128GB Unified Memory)",
+    "precision": "bfloat16 weights & activations, fp32 accumulations"
+  },
+  "pretrained_model": {
+    "checkpoint": "checkpoints/step-000007285-inference.pt",
+    "step": 7285,
+    "tokens_seen": 2855403520,
+    "unique_parameters": 849336576,
+    "total_tensor_parameters": 987748608,
+    "performance_scaling": {
+      "R=1": {
+        "recurrence": 1,
+        "effective_layers": 8,
+        "prefill_ms": 15.9,
+        "ms_per_token": 9.0,
+        "tokens_per_sec": 110.6,
+        "kv_cache_2k_mb": 44.0
+      },
+      "R=2": {
+        "recurrence": 2,
+        "effective_layers": 12,
+        "prefill_ms": 20.8,
+        "ms_per_token": 12.7,
+        "tokens_per_sec": 78.5,
+        "kv_cache_2k_mb": 66.0
+      },
+      "R=4": {
+        "recurrence": 4,
+        "effective_layers": 20,
+        "prefill_ms": 31.9,
+        "ms_per_token": 20.1,
+        "tokens_per_sec": 49.7,
+        "kv_cache_2k_mb": 110.0
+      },
+      "R=8": {
+        "recurrence": 8,
+        "effective_layers": 36,
+        "prefill_ms": 55.2,
+        "ms_per_token": 34.9,
+        "tokens_per_sec": 28.6,
+        "kv_cache_2k_mb": 198.0
+      },
+      "R=16": {
+        "recurrence": 16,
+        "effective_layers": 68,
+        "prefill_ms": 94.0,
+        "ms_per_token": 63.2,
+        "tokens_per_sec": 15.8,
+        "kv_cache_2k_mb": 374.0
+      },
+      "R=24": {
+        "recurrence": 24,
+        "effective_layers": 100,
+        "prefill_ms": 138.8,
+        "ms_per_token": 91.4,
+        "tokens_per_sec": 10.9,
+        "kv_cache_2k_mb": 550.0
+      },
+      "R=32": {
+        "recurrence": 32,
+        "effective_layers": 132,
+        "prefill_ms": 183.2,
+        "ms_per_token": 119.5,
+        "tokens_per_sec": 8.4,
+        "kv_cache_2k_mb": 726.0
+      }
+    },
+    "compute_scaling_arc_challenge": {
+      "R=1": {
+        "accuracy_norm": 0.23,
+        "accuracy_raw": 0.18,
+        "effective_layers": 8
+      },
+      "R=2": {
+        "accuracy_norm": 0.25,
+        "accuracy_raw": 0.20,
+        "effective_layers": 12
+      },
+      "R=4": {
+        "accuracy_norm": 0.28,
+        "accuracy_raw": 0.23,
+        "effective_layers": 20
+      },
+      "R=8": {
+        "accuracy_norm": 0.27,
+        "accuracy_raw": 0.22,
+        "effective_layers": 36
+      },
+      "R=16": {
+        "accuracy_norm": 0.27,
+        "accuracy_raw": 0.23,
+        "effective_layers": 68
+      }
+    },
+    "arc_challenge": {
+      "accuracy": 0.23,
+      "accuracy_norm": 0.27,
+      "correct": 27,
+      "total": 100
+    },
+    "arc_easy": {
+      "accuracy": 0.47,
+      "accuracy_norm": 0.48,
+      "correct": 48,
+      "total": 100
+    },
+    "hellaswag": {
+      "accuracy": 0.36,
+      "accuracy_norm": 0.37,
+      "correct": 37,
+      "total": 100
+    },
+    "gsm8k": {
+      "accuracy": 0.0,
+      "correct": 0,
+      "total": 20,
+      "note": "Pretrained base model lacks instruction/ChatML alignment and CoT trigger format"
+    },
+    "humaneval": {
+      "pass_at_1": 0.0,
+      "correct": 0,
+      "total": 20,
+      "note": "Pretrained base model lacks Python function completion prompt format"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "cpu_partition": "SET_FROM_DISCOVERY",
+  "gpu_partition": "SET_FROM_DISCOVERY",
+  "gpu_gres": "gpu:h100:1",
+  "account": null,
+  "qos": null,
+  "modules": [],
+  "python": "python3",
+  "cpus": 12,
+  "memory": "128G",
+  "walltime": "07:55:00",
+  "segment_seconds": 27000,
+  "queue_cap": 50
+}

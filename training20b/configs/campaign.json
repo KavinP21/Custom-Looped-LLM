@@ -1,0 +1,213 @@
+{
+  "initial_checkpoint": "../../step-00014500.pt",
+  "initial_checkpoint_sha256": "60d60f2ea368574612852a671550527c149e1bad2f2a6a34ccd8c9f2266c7ab2",
+  "data_root": "../../data/20b",
+  "tokenizer_path": "../../assets/tokenizer",
+  "output_dir": "../../runs/20b",
+  "additional_tokens": 20000000000,
+  "seed": 1337,
+  "loss_chunk_tokens": 256,
+  "save_every_seconds": 900,
+  "keep_snapshots": 2,
+  "eval_every_tokens": 50000000,
+  "validation_batches": 3,
+  "max_short_nll_regression": 0.2,
+  "phases": [
+    {
+      "name": "foundation",
+      "tokens": 18000000000,
+      "sequence_length": 2048,
+      "mode": "pretrain",
+      "sources": {
+        "web": 0.45,
+        "math": 0.25,
+        "python": 0.1,
+        "javascript": 0.04,
+        "typescript": 0.02,
+        "cpp": 0.02,
+        "java": 0.01,
+        "rust": 0.01,
+        "cosmopedia": 0.075,
+        "books": 0.025
+      },
+      "rope_factor": 1,
+      "tokens_per_update": 131072,
+      "depths": [
+        8,
+        16,
+        24
+      ],
+      "depth_weights": [
+        0.2,
+        0.6,
+        0.2
+      ],
+      "backprop_depth": 8,
+      "start_lr": 3e-05,
+      "peak_lr": 0.0001,
+      "min_lr": 3e-05,
+      "warmup_tokens": 20000000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    },
+    {
+      "name": "context_8k",
+      "tokens": 800000000,
+      "sequence_length": 8192,
+      "mode": "long",
+      "sources": {
+        "books": 0.7,
+        "web": 0.2,
+        "python": 0.1
+      },
+      "rope_factor": 4.0,
+      "tokens_per_update": 131072,
+      "depths": [
+        8,
+        16,
+        24
+      ],
+      "depth_weights": [
+        0.2,
+        0.6,
+        0.2
+      ],
+      "backprop_depth": 8,
+      "start_lr": 1e-05,
+      "peak_lr": 3e-05,
+      "min_lr": 1e-05,
+      "warmup_tokens": 20000000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0.25
+    },
+    {
+      "name": "context_16k",
+      "tokens": 500000000,
+      "sequence_length": 16384,
+      "mode": "long",
+      "sources": {
+        "books": 0.7,
+        "web": 0.2,
+        "python": 0.1
+      },
+      "rope_factor": 8.0,
+      "tokens_per_update": 131072,
+      "depths": [
+        8,
+        16,
+        24
+      ],
+      "depth_weights": [
+        0.2,
+        0.6,
+        0.2
+      ],
+      "backprop_depth": 8,
+      "start_lr": 1e-05,
+      "peak_lr": 2e-05,
+      "min_lr": 8e-06,
+      "warmup_tokens": 20000000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0.25
+    },
+    {
+      "name": "context_32k",
+      "tokens": 500000000,
+      "sequence_length": 32768,
+      "mode": "long",
+      "sources": {
+        "books": 0.7,
+        "web": 0.2,
+        "python": 0.1
+      },
+      "long_validation_sources": ["books"],
+      "rope_factor": 16.0,
+      "tokens_per_update": 131072,
+      "depths": [
+        8,
+        16,
+        24
+      ],
+      "depth_weights": [
+        0.2,
+        0.6,
+        0.2
+      ],
+      "backprop_depth": 8,
+      "start_lr": 5e-06,
+      "peak_lr": 1e-05,
+      "min_lr": 5e-06,
+      "warmup_tokens": 20000000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0.25
+    },
+    {
+      "name": "instruction_2k",
+      "tokens": 150000000,
+      "sequence_length": 2048,
+      "mode": "sft",
+      "sources": {
+        "writing": 0.25,
+        "constraints": 0.05,
+        "math_sft": 0.15,
+        "math_cot": 0.1,
+        "code_sft": 0.2,
+        "chat": 0.25
+      },
+      "rope_factor": 1,
+      "tokens_per_update": 32768,
+      "depths": [
+        8,
+        16
+      ],
+      "depth_weights": [
+        0.5,
+        0.5
+      ],
+      "backprop_depth": 8,
+      "start_lr": 2e-06,
+      "peak_lr": 1e-05,
+      "min_lr": 3e-06,
+      "warmup_tokens": 7500000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    },
+    {
+      "name": "instruction_8k",
+      "tokens": 50000000,
+      "sequence_length": 8192,
+      "mode": "sft",
+      "sources": {
+        "writing": 0.2,
+        "constraints": 0.15,
+        "math_sft": 0.15,
+        "math_cot": 0.1,
+        "code_sft": 0.2,
+        "chat": 0.2
+      },
+      "rope_factor": 4.0,
+      "tokens_per_update": 32768,
+      "depths": [
+        8,
+        16
+      ],
+      "depth_weights": [
+        0.5,
+        0.5
+      ],
+      "backprop_depth": 8,
+      "start_lr": 2e-06,
+      "peak_lr": 5e-06,
+      "min_lr": 1e-06,
+      "warmup_tokens": 2500000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    }
+  ]
+}

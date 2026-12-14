@@ -1,0 +1,61 @@
+{
+  "device": "mps",
+  "torch_version": "2.15.0",
+  "unique_parameters": 849336576,
+  "configuration": {
+    "sequence_length": 2048,
+    "depth": 16,
+    "backprop_depth": 8,
+    "warmup": 1,
+    "steps": 2,
+    "output": "diagnostics/training_cost_mps.json"
+  },
+  "batch_size": 1,
+  "master_and_optimizer_dtype": "float32",
+  "compute_dtype": "bfloat16",
+  "checkpointing": "per recurrent iteration and prelude/coda block",
+  "data": "fixed synthetic token batch",
+  "includes": [
+    "forward",
+    "backward",
+    "gradient clipping",
+    "AdamW update"
+  ],
+  "excludes": [
+    "data loading",
+    "validation",
+    "checkpoint saving",
+    "queue time"
+  ],
+  "steps": [
+    {
+      "index": 0,
+      "warmup": true,
+      "seconds": 10.27780795795843,
+      "tokens_per_second": 199.26427973526876,
+      "loss": 12.690794944763184,
+      "allocated_gib": 12.763538599014282,
+      "driver_allocated_gib": 22.422561645507812
+    },
+    {
+      "index": 1,
+      "warmup": false,
+      "seconds": 10.791426624869928,
+      "tokens_per_second": 189.78028310734913,
+      "loss": 11.848492622375488,
+      "allocated_gib": 12.762562036514282,
+      "driver_allocated_gib": 22.422561645507812
+    },
+    {
+      "index": 2,
+      "warmup": false,
+      "seconds": 11.154664290836081,
+      "tokens_per_second": 183.60032598045095,
+      "loss": 11.443358421325684,
+      "allocated_gib": 12.762562036514282,
+      "driver_allocated_gib": 23.110061645507812
+    }
+  ],
+  "measured_tokens_per_second": 186.63916119424456,
+  "projected_20b_continuous_days": 1240.262118626687
+}

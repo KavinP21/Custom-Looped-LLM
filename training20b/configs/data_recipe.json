@@ -1,0 +1,187 @@
+{
+  "sources": [
+    {
+      "name": "writing",
+      "dataset": "HuggingFaceTB/smoltalk",
+      "subset": "smol-magpie-ultra",
+      "train_tokens": 50000000,
+      "validation_tokens": 500000,
+      "mode": "sft",
+      "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+      "license": "Apache-2.0",
+      "prompt_contains_any": [
+        "story",
+        "poem",
+        "fiction",
+        "creative",
+        "character",
+        "dialogue",
+        "scene",
+        "rewrite",
+        "narrative"
+      ]
+    },
+    {
+      "name": "constraints",
+      "dataset": "HuggingFaceTB/smoltalk",
+      "subset": "smol-constraints",
+      "train_tokens": 30000000,
+      "validation_tokens": 500000,
+      "mode": "sft",
+      "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "math_sft",
+      "dataset": "HuggingFaceTB/smoltalk",
+      "subset": "metamathqa-50k",
+      "train_tokens": 30000000,
+      "validation_tokens": 500000,
+      "mode": "sft",
+      "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "math_cot",
+      "dataset": "HuggingFaceTB/smoltalk",
+      "subset": "numina-cot-100k",
+      "train_tokens": 80000000,
+      "validation_tokens": 500000,
+      "mode": "sft",
+      "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "code_sft",
+      "dataset": "HuggingFaceTB/smoltalk",
+      "subset": "self-oss-instruct",
+      "train_tokens": 80000000,
+      "validation_tokens": 500000,
+      "mode": "sft",
+      "revision": "5feaf2fd3ffca7c237fc38d1861bc30365d48ffa",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "chat",
+      "dataset": "HuggingFaceTB/smol-smoltalk",
+      "subset": null,
+      "train_tokens": 200000000,
+      "validation_tokens": 500000,
+      "mode": "sft",
+      "revision": "f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "web",
+      "dataset": "HuggingFaceFW/fineweb-edu",
+      "subset": "sample-100BT",
+      "train_tokens": 11000000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+      "license": "ODC-By-1.0"
+    },
+    {
+      "name": "math",
+      "dataset": "HuggingFaceTB/finemath",
+      "subset": "finemath-4plus",
+      "train_tokens": 5000000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "e92b25a616738fe95dc186b64dfb19f9c8525594",
+      "license": "ODC-By-1.0"
+    },
+    {
+      "name": "python",
+      "dataset": "HuggingFaceTB/stack-edu",
+      "subset": "Python",
+      "train_tokens": 2500000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+      "license": "per-file; provenance retained",
+      "stack_s3": true
+    },
+    {
+      "name": "javascript",
+      "dataset": "HuggingFaceTB/stack-edu",
+      "subset": "JavaScript",
+      "train_tokens": 800000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+      "license": "per-file; provenance retained",
+      "stack_s3": true
+    },
+    {
+      "name": "typescript",
+      "dataset": "HuggingFaceTB/stack-edu",
+      "subset": "TypeScript",
+      "train_tokens": 400000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+      "license": "per-file; provenance retained",
+      "stack_s3": true
+    },
+    {
+      "name": "cpp",
+      "dataset": "HuggingFaceTB/stack-edu",
+      "subset": "Cpp",
+      "train_tokens": 400000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+      "license": "per-file; provenance retained",
+      "stack_s3": true
+    },
+    {
+      "name": "java",
+      "dataset": "HuggingFaceTB/stack-edu",
+      "subset": "Java",
+      "train_tokens": 200000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+      "license": "per-file; provenance retained",
+      "stack_s3": true
+    },
+    {
+      "name": "rust",
+      "dataset": "HuggingFaceTB/stack-edu",
+      "subset": "Rust",
+      "train_tokens": 200000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "eeec5caac5cc3758a18f1d3ba4416837a9ba814c",
+      "license": "per-file; provenance retained",
+      "stack_s3": true
+    },
+    {
+      "name": "cosmopedia",
+      "dataset": "HuggingFaceTB/smollm-corpus",
+      "subset": "cosmopedia-v2",
+      "train_tokens": 2000000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+      "license": "ODC-By-1.0"
+    },
+    {
+      "name": "books",
+      "dataset": "emozilla/pg19",
+      "subset": null,
+      "train_tokens": 1500000000,
+      "validation_tokens": 500000,
+      "mode": "pretrain",
+      "revision": "c021754c8e01c5b1cc83a1f549c1f97fbbb756b8",
+      "license": "See DeepMind PG-19 / Project Gutenberg per-book terms",
+      "upstream": "https://github.com/google-deepmind/pg19"
+    }
+  ],
+  "tokenizer": {
+    "id": "HuggingFaceTB/SmolLM2-360M",
+    "revision": "f8027fd0eaeea54caa13c31d31b9fdc459c38b49"
+  },
+  "prepared_pretraining_tokens_target": 24000000000
+}

@@ -1,0 +1,52 @@
+{
+  "basis": "Static source/checkpoint metadata inspection and user-supplied November 16 log excerpt; no new GPU run.",
+  "unique_parameters": 849336576,
+  "matrix_parameters": {
+    "repeated_core_and_adapter": 363331584,
+    "prelude_and_coda": 347471872,
+    "output_head": 138412032
+  },
+  "assumptions": [
+    "Multiply-add counts as 2 FLOPs; backward approximately twice forward.",
+    "Full-replay column assumes core/block activation checkpointing plus checkpointed output loss.",
+    "Excludes attention score/value products, elementwise work, optimizer, data I/O, validation, checkpoint saves and queue waits.",
+    "Actual active ICE tuning and GPU variant have not been supplied; these are estimates, not measured MFU."
+  ],
+  "depths": [
+    {
+      "depth": 8,
+      "block_applications": 36,
+      "sample_updates": 1,
+      "median_update_seconds": 13.47764796204865,
+      "tokens_per_second": 9725.139013059412,
+      "matrix_flops_per_token_without_replay": 20355219456,
+      "matrix_flops_per_token_with_full_replay_estimate": 27140292608,
+      "ratio_to_screenshot_6_times_0_8B_without_replay": 4.24067072,
+      "ratio_to_screenshot_6_times_0_8B_with_replay": 5.654227626666667
+    },
+    {
+      "depth": 16,
+      "block_applications": 68,
+      "sample_updates": 6,
+      "median_update_seconds": 16.086030879057944,
+      "tokens_per_second": 8148.187765239206,
+      "matrix_flops_per_token_without_replay": 26168524800,
+      "matrix_flops_per_token_with_full_replay_estimate": 32953597952,
+      "ratio_to_screenshot_6_times_0_8B_without_replay": 5.451776,
+      "ratio_to_screenshot_6_times_0_8B_with_replay": 6.865332906666667
+    },
+    {
+      "depth": 24,
+      "block_applications": 100,
+      "sample_updates": 4,
+      "median_update_seconds": 18.736731877666898,
+      "tokens_per_second": 6995.456884144788,
+      "matrix_flops_per_token_without_replay": 31981830144,
+      "matrix_flops_per_token_with_full_replay_estimate": 38766903296,
+      "ratio_to_screenshot_6_times_0_8B_without_replay": 6.66288128,
+      "ratio_to_screenshot_6_times_0_8B_with_replay": 8.076438186666667
+    }
+  ],
+  "weighted_2k_tokens_per_second": 8143.9028754610545,
+  "hypothetical_20B_all_at_2k_days": 28.42390006626602
+}

@@ -1,0 +1,49 @@
+{
+  "initial_checkpoint": "../../step-00014500.pt",
+  "initial_checkpoint_sha256": "60d60f2ea368574612852a671550527c149e1bad2f2a6a34ccd8c9f2266c7ab2",
+  "data_root": "../../data/20b",
+  "tokenizer_path": "../../assets/tokenizer",
+  "output_dir": "../../runs/instruction-pilot",
+  "additional_tokens": 20000000,
+  "seed": 1337,
+  "loss_chunk_tokens": 256,
+  "save_every_seconds": 900,
+  "keep_snapshots": 2,
+  "eval_every_tokens": 5000000,
+  "validation_batches": 3,
+  "max_short_nll_regression": 0.2,
+  "phases": [
+    {
+      "name": "instruction_pilot",
+      "tokens": 20000000,
+      "sequence_length": 2048,
+      "mode": "sft",
+      "sources": {
+        "writing": 0.2,
+        "constraints": 0.15,
+        "math_sft": 0.15,
+        "math_cot": 0.1,
+        "code_sft": 0.2,
+        "chat": 0.2
+      },
+      "rope_factor": 1,
+      "tokens_per_update": 32768,
+      "depths": [
+        8,
+        16
+      ],
+      "depth_weights": [
+        0.5,
+        0.5
+      ],
+      "backprop_depth": 8,
+      "start_lr": 2e-06,
+      "peak_lr": 1e-05,
+      "min_lr": 2e-06,
+      "warmup_tokens": 1000000,
+      "decay_start_fraction": 0.75,
+      "max_source_epochs": 3,
+      "short_replay_fraction": 0
+    }
+  ]
+}

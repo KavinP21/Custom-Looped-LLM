@@ -1,0 +1,21 @@
+{
+  "step": 14500,
+  "tokens_seen": 1900544000,
+  "unique_parameters": 849336576,
+  "training_context": 2048,
+  "tokenizer": "HuggingFaceTB/SmolLM2-360M",
+  "alignment_step": 1155,
+  "changed_parameters_after_bf16_cast": [
+    "adapter.weight"
+  ],
+  "final_norm_min": 0.9140625,
+  "final_norm_max": 1.7890625,
+  "tokens_per_unique_parameter": 2.2376806247421044,
+  "approx_weight_applications_per_token": {
+    "4": 1939505920,
+    "5": 2302896640,
+    "8": 3393068800,
+    "16": 6300194560,
+    "32": 12114446080
+  }
+}

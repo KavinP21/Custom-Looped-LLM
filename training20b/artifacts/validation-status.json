@@ -1,0 +1,15 @@
+{
+  "cache_parity": "full prefix vs multi-token cached chunks passed on tiny model",
+  "caveat": "Local tests do not establish CUDA correctness, H100 throughput, training quality, or broad 32K capability",
+  "cluster_jobs_submitted": false,
+  "cuda_h100_tested": false,
+  "large_corpus_prepared": false,
+  "local_platform": "macOS-26.5-arm64-arm-64bit",
+  "local_tests_passed": 13,
+  "original_model_loss_gradient_parity": "passed on CPU in all three checkpoint modes",
+  "preparation_cli_exit": "committed worker exits with status 0; interpreter shutdown workaround implemented",
+  "real_preparation_resume": "three sources: interrupted/uninterrupted packed tokens and labels identical",
+  "real_source_checks": "16/16 schemas and public code blob fetches passed",
+  "torch": "2.15.0",
+  "training_resume": "CPU uninterrupted/resumed weights and AdamW states identical"
+}

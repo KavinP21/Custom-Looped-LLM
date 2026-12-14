@@ -1,0 +1,107 @@
+"""Bounded inference cache with separate storage for every recurrent iteration."""
+import torch
+from .reference.model import KVCache
+
+
+class StaticKVCache(KVCache):
+    def __init__(self, capacity):
+        super().__init__()
+        if capacity < 1:
+            raise ValueError('Cache capacity must be positive')
+        self.capacity = capacity
+        self.buffers = {}
+
+    def append(self, key, k, v):
+        if torch.is_grad_enabled():
+            raise RuntimeError('Static KV storage requires no_grad or inference_mode')
+        if k.shape != v.shape:
+            raise ValueError('Key and value shapes must match')
+        previous = self.entries.get(key)
+        length = 0 if previous is None else previous[0].shape[-2]
+        if length != self.position:
+            raise ValueError('Cache position does not match layer history')
+        end = length + k.shape[-2]
+        if end > self.capacity:
+            raise ValueError('KV cache capacity exceeded')
+        if key not in self.buffers:
+            shape = (*k.shape[:-2], self.capacity, k.shape[-1])
+            self.buffers[key] = (k.new_empty(shape), v.new_empty(shape))
+        keys, values = self.buffers[key]
+        if (keys.shape[:-2] != k.shape[:-2] or keys.shape[-1] != k.shape[-1]
+                or keys.dtype != k.dtype or keys.device != k.device
+                or values.dtype != v.dtype or values.device != v.device):
+            raise ValueError('Cache batch, head shape, dtype or device changed')
+        keys[..., length:end, :].copy_(k)
+        values[..., length:end, :].copy_(v)
+        self.entries[key] = (keys[..., :end, :], values[..., :end, :])
+        return self.entries[key]
+
+    def memory_bytes(self):
+        return sum(k.numel() * k.element_size() + v.numel() * v.element_size()
+                   for k, v in self.buffers.values())
+
+    def clear(self):
+        super().clear()
+        self.buffers.clear()
+
+
+class QuantizedStaticKVCache(KVCache):
+    """Symmetric per-head-per-token INT8 static KV cache (~2x smaller than BF16)."""
+
+    def __init__(self, capacity):
+        super().__init__()
+        if capacity < 1:
+            raise ValueError('Cache capacity must be positive')
+        self.capacity = capacity
+        self.buffers = {}  # key -> (k_q, v_q, k_scale, v_scale)
+        self._lengths = {}
+
+    @staticmethod
+    def _quantize(x):
+        scale = x.float().abs().amax(dim=-1, keepdim=True).clamp(min=1e-6) / 127.0
+        q = torch.round(x.float() / scale).clamp(-127.0, 127.0).to(torch.int8)
+        return q, scale.to(torch.float16)
+
+    def append(self, key, k, v):
+        if torch.is_grad_enabled():
+            raise RuntimeError('Static KV storage requires no_grad or inference_mode')
+        if k.shape != v.shape:
+            raise ValueError('Key and value shapes must match')
+        length = self._lengths.get(key, 0)
+        if length != self.position:
+            raise ValueError('Cache position does not match layer history')
+        end = length + k.shape[-2]
+        if end > self.capacity:
+            raise ValueError('KV cache capacity exceeded')
+        k_q, k_s = self._quantize(k)
+        v_q, v_s = self._quantize(v)
+        if key not in self.buffers:
+            q_shape = (*k.shape[:-2], self.capacity, k.shape[-1])
+            s_shape = (*k.shape[:-2], self.capacity, 1)
+            self.buffers[key] = (
+                torch.empty(q_shape, dtype=torch.int8, device=k.device),
+                torch.empty(q_shape, dtype=torch.int8, device=v.device),
+                torch.empty(s_shape, dtype=torch.float16, device=k.device),
+                torch.empty(s_shape, dtype=torch.float16, device=v.device),
+            )
+        bk, bv, bks, bvs = self.buffers[key]
+        if (bk.shape[:-2] != k.shape[:-2] or bk.shape[-1] != k.shape[-1]
+                or bk.device != k.device):
+            raise ValueError('Cache batch, head shape, or device changed')
+        bk[..., length:end, :].copy_(k_q)
+        bv[..., length:end, :].copy_(v_q)
+        bks[..., length:end, :].copy_(k_s)
+        bvs[..., length:end, :].copy_(v_s)
+        self._lengths[key] = end
+        k_out = bk[..., :end, :].to(k.dtype) * bks[..., :end, :].to(k.dtype)
+        v_out = bv[..., :end, :].to(v.dtype) * bvs[..., :end, :].to(v.dtype)
+        self.entries[key] = (k_out, v_out)
+        return k_out, v_out
+
+    def memory_bytes(self):
+        return sum(t.numel() * t.element_size() for group in self.buffers.values() for t in group)
+
+    def clear(self):
+        super().clear()
+        self.buffers.clear()
+        self._lengths.clear()

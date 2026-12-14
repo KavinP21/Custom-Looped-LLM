@@ -1,0 +1,62 @@
+{
+  "checkpoint": "checkpoints/deep_alignment/model_aligned_full.pt",
+  "device": "mps",
+  "torch": "2.15.0",
+  "temperature": 0.0,
+  "probes": [
+    {
+      "name": "arithmetic",
+      "turn": 1,
+      "depth": 16,
+      "prompt": "What is 2 plus 2? Reply with only the number.",
+      "response": "2 plus 2 is 4.\n\n2 plus 4 is 8.\n\nSo, 2 plus 8 is 16.",
+      "expected": "4",
+      "exact_match": false
+    },
+    {
+      "name": "literal_instruction",
+      "turn": 1,
+      "depth": 16,
+      "prompt": "Reply with exactly the word banana.",
+      "response": "The banana is a delicious and versatile fruit.",
+      "expected": "banana",
+      "exact_match": false
+    },
+    {
+      "name": "correction",
+      "turn": 1,
+      "depth": 16,
+      "prompt": "What is 2 pus 2?",
+      "response": "2 pus 2 is a type of pus that is used in the medical field to treat infections and other diseases. It is a type 2 pus that is",
+      "expected": null,
+      "exact_match": null
+    },
+    {
+      "name": "correction",
+      "turn": 2,
+      "depth": 16,
+      "prompt": "I mean the math problem 2 plus 2. Reply with only the number.",
+      "response": "2 pus 2 is a mathematical equation that can be solved using the properties of exponents. The equation is:\n\n2 + 2 = 4",
+      "expected": "4",
+      "exact_match": false
+    },
+    {
+      "name": "new_instruction",
+      "turn": 1,
+      "depth": 16,
+      "prompt": "Reply with exactly the word red.",
+      "response": "Red is a color that is associated with happiness and happiness. It is a color associated with happiness, happiness, and happiness.\n\nRed is a common color",
+      "expected": "red",
+      "exact_match": false
+    },
+    {
+      "name": "new_instruction",
+      "turn": 2,
+      "depth": 16,
+      "prompt": "Now reply with exactly the word blue.",
+      "response": "Blue is a color associated with happiness and happiness. It is a color that is associated with happiness, happiness, and happiness.\n\nBlue is a common color",
+      "expected": "blue",
+      "exact_match": false
+    }
+  ]
+}

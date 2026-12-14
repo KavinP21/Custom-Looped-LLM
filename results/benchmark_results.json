@@ -1,0 +1,174 @@
+{
+  "metadata": {
+    "checkpoint_file": "step-00014500.pt",
+    "step": 14500,
+    "tokens_seen": 1900544000,
+    "config": {
+      "model": {
+        "architecture": "recurrent",
+        "vocab_size": 49152,
+        "block_size": 2048,
+        "d_model": 2816,
+        "n_heads": 44,
+        "n_kv_heads": 11,
+        "d_ff": 7936,
+        "prelude_layers": 2,
+        "core_layers": 4,
+        "coda_layers": 2,
+        "mean_recurrence": 16,
+        "tbptt_steps": 8,
+        "recurrence_sigma": 0.5,
+        "recurrence_sampling": "lognormal_poisson",
+        "injection_type": "concat",
+        "rope_base": 50000.0,
+        "norm_eps": 1e-06,
+        "qk_bias": true,
+        "tie_embeddings": true,
+        "embedding_scale": true,
+        "state_init": "normal",
+        "dropout": 0.0,
+        "gradient_checkpointing": true
+      },
+      "data": {
+        "kind": "packed",
+        "path": "data/processed/reasoning-2b/train-manifest.json",
+        "validation_path": "data/processed/reasoning-2b/validation-manifest.json",
+        "tokenizer": "HuggingFaceTB/SmolLM2-360M",
+        "synthetic_variant": "direct",
+        "synthetic_tasks": [
+          "addition",
+          "modular",
+          "boolean",
+          "walk"
+        ],
+        "train_difficulty_min": 1,
+        "train_difficulty_max": 6,
+        "validation_difficulty_max": 10,
+        "response_only_loss": false,
+        "seed": 17
+      },
+      "training": {
+        "output_dir": "checkpoints/rd-850m-2b",
+        "seed": 1337,
+        "max_steps": 16000,
+        "global_batch_size": 64,
+        "micro_batch_size": 1,
+        "sequence_length": 2048,
+        "learning_rate": 0.0002,
+        "min_learning_rate": 3e-05,
+        "warmup_steps": 500,
+        "weight_decay": 0.1,
+        "beta1": 0.9,
+        "beta2": 0.95,
+        "grad_clip": 1.0,
+        "schedule": "cosine",
+        "precision": "bfloat16",
+        "compile": false,
+        "log_interval": 5,
+        "eval_interval": 500,
+        "eval_batches": 10,
+        "save_interval": 250,
+        "keep_last_checkpoints": 3,
+        "target_tokens": 2000000000
+      },
+      "experiment_name": "rd-850m-2b"
+    },
+    "unique_parameters": 849336576,
+    "total_tensor_parameters": 987748608,
+    "device": "mps",
+    "precision": "bfloat16"
+  },
+  "performance": {
+    "R=1": {
+      "prefill_ms": 11.328583117574453,
+      "ms_per_token": 50.13428960228339,
+      "tokens_per_sec": 19.94642804222471,
+      "effective_layers": 8
+    },
+    "R=4": {
+      "prefill_ms": 23.10916711576283,
+      "ms_per_token": 29.19825209537521,
+      "tokens_per_sec": 34.24862545653521,
+      "effective_layers": 20
+    },
+    "R=8": {
+      "prefill_ms": 38.364874897524714,
+      "ms_per_token": 49.051031249109656,
+      "tokens_per_sec": 20.386931212952867,
+      "effective_layers": 36
+    },
+    "R=16": {
+      "prefill_ms": 68.73666681349277,
+      "ms_per_token": 88.6128541547805,
+      "tokens_per_sec": 11.285044472817624,
+      "effective_layers": 68
+    },
+    "R=32": {
+      "prefill_ms": 130.1640411838889,
+      "ms_per_token": 168.66748334141448,
+      "tokens_per_sec": 5.928825047895055,
+      "effective_layers": 132
+    }
+  },
+  "perplexity_scaling": {
+    "R=1": {
+      "loss": 4.083333333333333,
+      "perplexity": 59.34295036739207
+    },
+    "R=2": {
+      "loss": 3.5989583333333335,
+      "perplexity": 36.56013113171954
+    },
+    "R=4": {
+      "loss": 3.4635416666666665,
+      "perplexity": 31.929861422184146
+    },
+    "R=8": {
+      "loss": 3.4270833333333335,
+      "perplexity": 30.786717080340985
+    },
+    "R=16": {
+      "loss": 3.4270833333333335,
+      "perplexity": 30.786717080340985
+    },
+    "R=24": {
+      "loss": 3.421875,
+      "perplexity": 30.62678644311483
+    },
+    "R=32": {
+      "loss": 3.421875,
+      "perplexity": 30.62678644311483
+    }
+  },
+  "hellaswag": {
+    "accuracy": 0.36,
+    "accuracy_norm": 0.36,
+    "samples": 100
+  },
+  "arc_easy": {
+    "accuracy": 0.44,
+    "accuracy_norm": 0.46,
+    "samples": 100
+  },
+  "arc_challenge": {
+    "accuracy": 0.26,
+    "accuracy_norm": 0.31,
+    "samples": 100
+  },
+  "openbookqa": {
+    "accuracy": 0.12,
+    "accuracy_norm": 0.27,
+    "samples": 100
+  },
+  "synthetic_reasoning": {
+    "addition_accuracy": 0.0,
+    "modular_accuracy": 0.12,
+    "boolean_accuracy": 0.0,
+    "samples_per_task": 50
+  },
+  "recurrence_scaling_arc_easy": {
+    "R=4": 0.46,
+    "R=16": 0.48,
+    "R=32": 0.48
+  }
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "dataset": "google/IFEval",
+    "name": "ifeval",
+    "prompt_field": "prompt",
+    "revision": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+    "split": "train",
+    "subset": null
+  },
+  {
+    "dataset": "openai/gsm8k",
+    "name": "gsm8k",
+    "prompt_field": "question",
+    "revision": "740312add88f781978c0658806c59bc2815b9866",
+    "split": "test",
+    "subset": "main"
+  },
+  {
+    "dataset": "openai/openai_humaneval",
+    "name": "humaneval",
+    "prompt_field": "prompt",
+    "revision": "7dce6050a7d6d172f3cc5c32aa97f52fa1a2e544",
+    "split": "test",
+    "subset": null
+  }
+]

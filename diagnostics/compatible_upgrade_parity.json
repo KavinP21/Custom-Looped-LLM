@@ -1,0 +1,44 @@
+[
+  {
+    "depth": 8,
+    "prompt": "What is 2 plus 2? Reply with only the number.",
+    "max_abs_prefill_delta": 3.814697265625e-06,
+    "greedy_tokens_identical": true,
+    "tokens": 24
+  },
+  {
+    "depth": 8,
+    "prompt": "Write a short story about a railway station.",
+    "max_abs_prefill_delta": 0.015625,
+    "greedy_tokens_identical": true,
+    "tokens": 24
+  },
+  {
+    "depth": 8,
+    "prompt": "Write Python code to find primes below n.",
+    "max_abs_prefill_delta": 0.015625,
+    "greedy_tokens_identical": true,
+    "tokens": 24
+  },
+  {
+    "depth": 16,
+    "prompt": "What is 2 plus 2? Reply with only the number.",
+    "max_abs_prefill_delta": 0.0078125,
+    "greedy_tokens_identical": true,
+    "tokens": 24
+  },
+  {
+    "depth": 16,
+    "prompt": "Write a short story about a railway station.",
+    "max_abs_prefill_delta": 0.015625,
+    "greedy_tokens_identical": true,
+    "tokens": 24
+  },
+  {
+    "depth": 16,
+    "prompt": "Write Python code to find primes below n.",
+    "max_abs_prefill_delta": 0.03125,
+    "greedy_tokens_identical": true,
+    "tokens": 24
+  }
+]

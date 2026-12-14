@@ -1,0 +1,33 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.venv-local/
+.pytest_cache/
+*.egg-info/
+
+# macOS
+.DS_Store
+
+# Model weights & checkpoints
+*.pt
+*.pth
+*.bin
+*.safetensors
+checkpoints/
+
+# Large data, assets, and build bundles
+assets/
+data/
+dist/
+*.zip
+*.sha256
+
+# Benchmark artifacts & downloaded models
+benchmarks/chat_pilot/models/
+benchmarks/chat_pilot/nltk_data/
+benchmarks/chat_pilot/results/
+
+# Earlier standalone research codebase
+latentReasoning/

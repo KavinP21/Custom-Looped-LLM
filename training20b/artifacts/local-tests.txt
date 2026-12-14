@@ -1,0 +1,18 @@
+test_data_audit_rejects_mutation (test_jobs_and_evaluation.OperationalTests.test_data_audit_rejects_mutation) ... ok
+test_ifeval_official_json_score (test_jobs_and_evaluation.OperationalTests.test_ifeval_official_json_score) ... ok
+test_numeric_answers (test_jobs_and_evaluation.OperationalTests.test_numeric_answers) ... ok
+test_slurm_dry_run (test_jobs_and_evaluation.OperationalTests.test_slurm_dry_run) ... ok
+test_cache_chunk_and_full_prefix_parity (test_training.TrainingTests.test_cache_chunk_and_full_prefix_parity) ... ok
+test_campaign_budget (test_training.TrainingTests.test_campaign_budget) ... ok
+test_cpu_training_resume_is_exact_and_budget_stops (test_training.TrainingTests.test_cpu_training_resume_is_exact_and_budget_stops) ... ok
+test_original_gradient_parity (test_training.TrainingTests.test_original_gradient_parity) ... ok
+test_preparation_rollback (test_training.TrainingTests.test_preparation_rollback) ... ok
+test_real_chat_template_and_labels (test_training.TrainingTests.test_real_chat_template_and_labels) ... ok
+test_rope_preserves_short_context (test_training.TrainingTests.test_rope_preserves_short_context) ... ok
+test_sampler_exhaustion_returns_last_complete_conversation (test_training.TrainingTests.test_sampler_exhaustion_returns_last_complete_conversation) ... ok
+test_sampler_resume_and_budget_carries_targets (test_training.TrainingTests.test_sampler_resume_and_budget_carries_targets) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 1.973s
+
+OK

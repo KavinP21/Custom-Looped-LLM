@@ -1,0 +1,44 @@
+{
+  "sources": {
+    "smol-constraints": 235,
+    "smol-magpie-ultra": 2879,
+    "numina-cot-100k": 735,
+    "self-oss-instruct": 344,
+    "metamathqa-50k": 331,
+    "explore-instruct-rewriting": 89,
+    "openhermes-100k": 358,
+    "longalign": 29
+  },
+  "splits": {
+    "train": {
+      "records": 4750,
+      "truncated": 2610,
+      "no_response_dropped": 133,
+      "retained_response_tokens": 1117501,
+      "original_response_tokens": 1636298,
+      "complete_responses_retained": 2140,
+      "median_length": 408
+    },
+    "validation": {
+      "records": 250,
+      "truncated": 144,
+      "no_response_dropped": 5,
+      "retained_response_tokens": 60921,
+      "original_response_tokens": 87332,
+      "complete_responses_retained": 106,
+      "median_length": 411
+    }
+  },
+  "duplicate_instructions_across_split": 2,
+  "special_token_ids": {
+    "<|im_start|>": [
+      1
+    ],
+    "<|im_end|>": [
+      2
+    ],
+    "<|endoftext|>": [
+      0
+    ]
+  }
+}

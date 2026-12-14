@@ -1,0 +1,13 @@
+# CUDA PyTorch is installed separately from the official cu126 index.
+numpy==2.5.4
+transformers==5.22.2
+datasets==5.2.0
+pyarrow==26.0.1
+huggingface-hub==2.4.0
+tokenizers==0.23.3
+safetensors==0.8.0
+boto3==1.44.2
+absl-py==2.5.1
+nltk==3.10.4
+langdetect==1.0.9
+immutabledict==4.3.1
