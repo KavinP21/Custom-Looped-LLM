@@ -21,8 +21,10 @@ from transformers import AutoTokenizer
 
 
 def default_checkpoint_path() -> str:
-    """Prefer the latest post-trained checkpoint (grpo_final.pt), falling back to older snapshots."""
+    """Prefer the latest post-trained checkpoint (safetensors or .pt), falling back to older snapshots."""
     for candidate in (
+        "checkpoints/model.safetensors",
+        "checkpoints/grpo_final.safetensors",
         "checkpoints/grpo_final.pt",
         "checkpoints/foundation.pt",
         "checkpoints/step-000052788-phase-00.pt",
@@ -30,6 +32,8 @@ def default_checkpoint_path() -> str:
     ):
         if Path(candidate).is_file():
             return candidate
+    if (Path("hf_export") / "model.safetensors").is_file():
+        return "hf_export"
     return "checkpoints/grpo_final.pt"
 
 
@@ -865,13 +869,25 @@ class ModelEngine:
 
     def _load(self):
         import gc
-        local_tok = Path(__file__).resolve().parents[1] / 'assets/tokenizer'
-        tok_source = str(local_tok) if local_tok.is_dir() else 'HuggingFaceTB/SmolLM2-360M'
+        import sys
+        repo_root = Path(__file__).resolve().parents[1]
+        if str(repo_root) not in sys.path:
+            sys.path.insert(0, str(repo_root))
+        from training20b.checkpoint import load_checkpoint_bundle
+
+        ckpt_path = Path(self.checkpoint_path)
+        local_tok = repo_root / 'assets/tokenizer'
+        if ckpt_path.is_dir() and (ckpt_path / 'tokenizer.json').is_file():
+            tok_source = str(ckpt_path)
+        elif ckpt_path.parent.is_dir() and (ckpt_path.parent / 'tokenizer.json').is_file():
+            tok_source = str(ckpt_path.parent)
+        else:
+            tok_source = str(local_tok) if local_tok.is_dir() else 'HuggingFaceTB/SmolLM2-360M'
         print(f"[Loading] Initializing tokenizer from {tok_source}...")
         self.tokenizer = AutoTokenizer.from_pretrained(tok_source, local_files_only=True)
 
         print(f"[Loading] Loading checkpoint from {self.checkpoint_path} to {self.device.upper()}...")
-        ckpt = torch.load(self.checkpoint_path, map_location='cpu', mmap=True, weights_only=False)
+        ckpt = load_checkpoint_bundle(self.checkpoint_path)
 
         self.step = ckpt.get('step')
         base_tok = ckpt.get('base_tokens', 0)

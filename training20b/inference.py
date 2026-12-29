@@ -7,6 +7,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 from .cache import QuantizedStaticKVCache, StaticKVCache
+from .checkpoint import load_checkpoint_bundle
 from .formatting import encode_chat, tokenizer_identity, validate_tokenizer
 from .model import TrainingModel, run_sandwich_block
 from .reference.config import ModelConfig
@@ -64,7 +65,7 @@ class Generator:
             raise ValueError('kv_cache_type must be "bf16" or "int8"')
         self.device = torch.device(device)
         self.kv_cache_type = kv_cache_type
-        saved = torch.load(checkpoint, map_location='cpu', mmap=True, weights_only=False)
+        saved = load_checkpoint_bundle(checkpoint)
         cfg = ModelConfig.from_dict(saved.get('model_config') or saved['config']['model'])
         maximum = saved.get('supported_context', 2048)
         if context > maximum:

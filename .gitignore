@@ -16,6 +16,7 @@ __pycache__/
 *.bin
 *.safetensors
 checkpoints/
+hf_export/
 
 # Large data, assets, and build bundles
 assets/
