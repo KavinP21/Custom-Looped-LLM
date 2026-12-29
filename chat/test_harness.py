@@ -92,7 +92,7 @@ def test_web_handler_in_memory():
     h2 = DummyHandler("GET", "/api/stats")
     assert h2.response_code == 200
     stats = json.loads(h2.wfile.getvalue().decode("utf-8"))
-    assert stats["max_context"] == 2048
+    assert stats["max_context"] == session.MAX_CONTEXT
     print(f"✓ In-memory GET /api/stats returns: {stats}")
 
     # Test POST /api/chat

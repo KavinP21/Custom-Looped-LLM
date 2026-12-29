@@ -382,6 +382,8 @@ def main():
     try:
         handlers[args.cmd](args)
     except Exception as exc:
+        import traceback
+        traceback.print_exc()
         print(f'Error: {exc}', file=sys.stderr, flush=True)
         sys.exit(1)
 

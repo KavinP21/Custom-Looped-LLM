@@ -1,0 +1,357 @@
+{
+  "metadata": {
+    "device": "mps",
+    "timestamp": 1797318333.888222
+  },
+  "grpo_final": {
+    "checkpoint": "checkpoints/grpo_final.pt",
+    "tokens_seen": 21850544000,
+    "phase": "grpo",
+    "supported_context": 8192,
+    "enhancements": {
+      "loop_adapters": {
+        "max_loops": 8,
+        "rank": 16,
+        "alpha": 32.0
+      },
+      "halting_gate": true,
+      "learned_init_state": null,
+      "kv_share_interval": 2
+    },
+    "performance_scaling": {
+      "R=4": {
+        "recurrence": 4,
+        "effective_layers": 20,
+        "ms_per_token": 20.46,
+        "tokens_per_sec": 48.88,
+        "kv_cache_bytes_sample": 1588224
+      },
+      "R=6": {
+        "recurrence": 6,
+        "effective_layers": 28,
+        "ms_per_token": 28.52,
+        "tokens_per_sec": 35.07,
+        "kv_cache_bytes_sample": 2117632
+      },
+      "R=8": {
+        "recurrence": 8,
+        "effective_layers": 36,
+        "ms_per_token": 35.85,
+        "tokens_per_sec": 27.9,
+        "kv_cache_bytes_sample": 2647040
+      },
+      "R=16": {
+        "recurrence": 16,
+        "effective_layers": 68,
+        "ms_per_token": 66.15,
+        "tokens_per_sec": 15.12,
+        "kv_cache_bytes_sample": 4764672
+      }
+    },
+    "compute_scaling_arc_challenge": {
+      "R=1": {
+        "accuracy": 0.26,
+        "accuracy_norm": 0.3,
+        "correct": 30,
+        "total": 100
+      },
+      "R=2": {
+        "accuracy": 0.28,
+        "accuracy_norm": 0.27,
+        "correct": 27,
+        "total": 100
+      },
+      "R=4": {
+        "accuracy": 0.34,
+        "accuracy_norm": 0.29,
+        "correct": 29,
+        "total": 100
+      },
+      "R=6": {
+        "accuracy": 0.36,
+        "accuracy_norm": 0.34,
+        "correct": 34,
+        "total": 100
+      },
+      "R=8": {
+        "accuracy": 0.32,
+        "accuracy_norm": 0.32,
+        "correct": 32,
+        "total": 100
+      },
+      "R=16": {
+        "accuracy": 0.36,
+        "accuracy_norm": 0.36,
+        "correct": 36,
+        "total": 100
+      }
+    },
+    "arc_challenge_r8": {
+      "accuracy": 0.32,
+      "accuracy_norm": 0.32,
+      "correct": 32,
+      "total": 100
+    },
+    "arc_easy_r8": {
+      "accuracy": 0.5,
+      "accuracy_norm": 0.5,
+      "correct": 50,
+      "total": 100
+    },
+    "hellaswag_r8": {
+      "accuracy": 0.41,
+      "accuracy_norm": 0.43,
+      "correct": 43,
+      "total": 100
+    },
+    "openbookqa_r8": {
+      "accuracy": 0.21,
+      "accuracy_norm": 0.35,
+      "correct": 35,
+      "total": 100
+    },
+    "piqa_r8": {
+      "accuracy": 0.675,
+      "accuracy_norm": 0.71,
+      "correct": 142,
+      "total": 200
+    },
+    "mmlu_5shot_r8": {
+      "accuracy": 0.2596491228070175,
+      "correct": 74,
+      "total": 285,
+      "stem_accuracy": 0.25263157894736843,
+      "stem_correct": 24,
+      "stem_total": 95
+    },
+    "gsm8k_r8": {
+      "accuracy": 0.14,
+      "correct": 7,
+      "total": 50,
+      "mode": "chatml"
+    },
+    "math500_r8": {
+      "accuracy": 0.06,
+      "correct": 3,
+      "total": 50,
+      "mode": "chatml"
+    },
+    "humaneval_r8": {
+      "pass_at_1": 0.35,
+      "correct": 14,
+      "total": 40,
+      "first20_pass_at_1": 0.25,
+      "first20_correct": 5,
+      "mode": "chatml",
+      "details": [
+        {
+          "task_id": "HumanEval/0",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/1",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmprmy_m"
+        },
+        {
+          "task_id": "HumanEval/2",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmppqtad"
+        },
+        {
+          "task_id": "HumanEval/3",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpkawpb"
+        },
+        {
+          "task_id": "HumanEval/4",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/5",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmppj4cc"
+        },
+        {
+          "task_id": "HumanEval/6",
+          "passed": false,
+          "reason": "returncode_1:   File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpy47vn146.py\", line 14\n    from typing im"
+        },
+        {
+          "task_id": "HumanEval/7",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/8",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp7gf8r"
+        },
+        {
+          "task_id": "HumanEval/9",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp7px_g"
+        },
+        {
+          "task_id": "HumanEval/10",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpq0amr"
+        },
+        {
+          "task_id": "HumanEval/11",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp122n9"
+        },
+        {
+          "task_id": "HumanEval/12",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/13",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/14",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpxt5xw"
+        },
+        {
+          "task_id": "HumanEval/15",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpxe0tu"
+        },
+        {
+          "task_id": "HumanEval/16",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpx184r"
+        },
+        {
+          "task_id": "HumanEval/17",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp_0ze2"
+        },
+        {
+          "task_id": "HumanEval/18",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp8p4i3"
+        },
+        {
+          "task_id": "HumanEval/19",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp0i6q8"
+        },
+        {
+          "task_id": "HumanEval/20",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpfprfh"
+        },
+        {
+          "task_id": "HumanEval/21",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp4bt93"
+        },
+        {
+          "task_id": "HumanEval/22",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/23",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/24",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpt_9kh"
+        },
+        {
+          "task_id": "HumanEval/25",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpt79w6"
+        },
+        {
+          "task_id": "HumanEval/26",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpy3muo"
+        },
+        {
+          "task_id": "HumanEval/27",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpliglr"
+        },
+        {
+          "task_id": "HumanEval/28",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/29",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/30",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/31",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/32",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp2ib64"
+        },
+        {
+          "task_id": "HumanEval/33",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpas6pm"
+        },
+        {
+          "task_id": "HumanEval/34",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/35",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/36",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmp3n1bi"
+        },
+        {
+          "task_id": "HumanEval/37",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpkofms"
+        },
+        {
+          "task_id": "HumanEval/38",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/39",
+          "passed": false,
+          "reason": "returncode_1:   File \"/var/folders/8x/v7dwx0kd14701q3b72rwr6j40000gn/T/tmpmnkicfen.py\", line 61\n    if n % 33\n    "
+        }
+      ]
+    },
+    "ifeval_r8": {
+      "strict_prompt_accuracy": 0.12,
+      "loose_prompt_accuracy": 0.14,
+      "strict_instruction_accuracy": 0.19736842105263158,
+      "loose_instruction_accuracy": 0.23684210526315788,
+      "total": 50
+    }
+  }
+}

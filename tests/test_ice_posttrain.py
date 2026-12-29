@@ -151,6 +151,21 @@ class IcePosttrainTests(unittest.TestCase):
             self.assertEqual(len(called), 1)
             self.assertIn('grpo', called[0])
 
+    def test_load_jsonl_handles_unicode_line_separators_and_prompt_dpo(self):
+        from transformers import AutoTokenizer
+        from training20b.posttrain import _load_jsonl, _encode_dpo_record
+
+        tok = AutoTokenizer.from_pretrained('assets/tokenizer', local_files_only=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / 'unicode_sep.jsonl'
+            # Write raw U+2028 (as ensure_ascii=False does) inside a valid JSON line
+            p.write_text('{"prompt": "line1\u2028line2", "chosen": "yes", "rejected": "no"}\n', encoding='utf-8')
+            rows = _load_jsonl(p)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['prompt'], 'line1\u2028line2')
+            encoded = _encode_dpo_record(rows[0], tok, max_length=256)
+            self.assertIsNotNone(encoded)
+
 
 if __name__ == '__main__':
     unittest.main()

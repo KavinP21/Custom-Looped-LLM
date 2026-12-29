@@ -180,7 +180,7 @@ def _write_jsonl(path: Path, rows: list[dict]) -> int:
     tmp = path.with_suffix('.jsonl.tmp')
     with tmp.open('w', encoding='utf-8') as f:
         for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False) + '\n')
+            f.write(json.dumps(row, ensure_ascii=True) + '\n')
     tmp.replace(path)
     return len(rows)
 

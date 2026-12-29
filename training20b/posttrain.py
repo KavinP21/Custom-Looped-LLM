@@ -271,6 +271,12 @@ def score_rollout(text, row):
 # Enhanced SFT / Sequence-KD / Rejection Sampling (sft_plus)
 # ---------------------------------------------------------------------------
 
+def _load_jsonl(path):
+    """Read newline-delimited JSON without splitting on Unicode line separators (U+2028/U+2029)."""
+    with Path(path).open('r', encoding='utf-8') as stream:
+        return [json.loads(line) for line in stream if line.strip()]
+
+
 def _encode_sft_record(record, tokenizer, max_length, *, verify_traces=False):
     if 'messages' in record:
         messages = record['messages']
@@ -344,7 +350,7 @@ def run_sft_plus(
         if not any(p.requires_grad for p in model.parameters()):
             raise ValueError('lora_only=True requires at least one enhancement module enabled')
 
-    raw_records = [json.loads(line) for line in Path(dataset_path).read_text().splitlines() if line.strip()]
+    raw_records = _load_jsonl(dataset_path)
     samples = [s for rec in raw_records
                if (s := _encode_sft_record(rec, tokenizer, context, verify_traces=verify_traces)) is not None]
     if not samples:
@@ -437,7 +443,12 @@ def _encode_dpo_record(record, tokenizer, max_length):
         c_ids, c_lbl = encode_chat(record['chosen_messages'], tokenizer)
         r_ids, r_lbl = encode_chat(record['rejected_messages'], tokenizer)
     else:
-        base_msgs = list(record['messages'])
+        if 'messages' in record:
+            base_msgs = list(record['messages'])
+        elif 'prompt' in record:
+            base_msgs = [{'role': 'user', 'content': record['prompt']}]
+        else:
+            return None
         c_ids, c_lbl = encode_chat(base_msgs + [{'role': 'assistant', 'content': record['chosen']}], tokenizer)
         r_ids, r_lbl = encode_chat(base_msgs + [{'role': 'assistant', 'content': record['rejected']}], tokenizer)
     if len(c_ids) > max_length or len(r_ids) > max_length or len(c_ids) < 2 or len(r_ids) < 2:
@@ -473,7 +484,7 @@ def run_dpo(
     policy, ref, tokenizer, meta = load_policy_and_ref(checkpoint_path, tokenizer_path, dev, context=context)
     policy.config.tbptt_steps = max(depths)
 
-    raw_records = [json.loads(line) for line in Path(dataset_path).read_text().splitlines() if line.strip()]
+    raw_records = _load_jsonl(dataset_path)
     pairs = [p for rec in raw_records if (p := _encode_dpo_record(rec, tokenizer, context)) is not None]
     if not pairs:
         raise ValueError('No DPO pairs fit inside the configured context window')
@@ -602,8 +613,7 @@ def _sample_rollout_batch(model, tokenizer, prompt_ids, group_size, depth, max_n
         [_deterministic_state(model, total_cap, model.config.d_model, device, dtype, s) for s in seeds],
         dim=0,
     )
-    gen_dev = device if device.type in ('cpu', 'cuda') else torch.device('cpu')
-    rngs = [torch.Generator(device=gen_dev).manual_seed(s) for s in seeds]
+    rngs = [torch.Generator(device='cpu').manual_seed(s) for s in seeds]
 
     prompt_batch = torch.tensor([prompt_ids], device=device, dtype=torch.long).expand(group_size, -1).contiguous()
     logits = _cached_step(model, prompt_batch, cache, states, depth)
@@ -624,10 +634,7 @@ def _sample_rollout_batch(model, tokenizer, prompt_ids, group_size, depth, max_n
                 remove = probs.cumsum(-1) - probs > top_p
                 probs = probs.masked_fill(remove, 0)
                 probs = probs / probs.sum()
-                if rngs[g].device == probs.device:
-                    tok = int(indices[torch.multinomial(probs, 1, generator=rngs[g])].item())
-                else:
-                    tok = int(indices[torch.multinomial(probs.cpu(), 1, generator=rngs[g])].item())
+                tok = int(indices[torch.multinomial(probs.cpu(), 1, generator=rngs[g])].item())
             gens[g].append(tok)
             if tok in (0, 2) or len(gens[g]) >= max_new_tokens:
                 finished[g] = True
@@ -670,7 +677,7 @@ def run_grpo(
     policy, ref, tokenizer, meta = load_policy_and_ref(checkpoint_path, tokenizer_path, dev, context=context)
     policy.config.tbptt_steps = max(depths)
 
-    prompts = [json.loads(line) for line in Path(dataset_path).read_text().splitlines() if line.strip()]
+    prompts = _load_jsonl(dataset_path)
     if not prompts:
         raise ValueError('Empty GRPO prompt dataset')
 

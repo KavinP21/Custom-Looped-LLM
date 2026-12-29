@@ -1,0 +1,1391 @@
+{
+  "metadata": {
+    "repo_id": "kavin251/850M-Looped",
+    "checkpoint": "/root/.cache/huggingface/hub/models--kavin251--850M-Looped/snapshots/0ee684c04bc50cd40cb19d2711ad83d8d32f53b9/grpo_final.pt",
+    "device": "cuda",
+    "hardware": "NVIDIA L4",
+    "torch_version": "2.14.1+cu130",
+    "dtype": "torch.bfloat16",
+    "context": 2048,
+    "rope_factor": 1.0,
+    "default_depth": 8,
+    "tokens_seen": 21850544000,
+    "phase": "grpo",
+    "enhancements": {
+      "loop_adapters": {
+        "max_loops": 8,
+        "rank": 16,
+        "alpha": 32.0
+      },
+      "halting_gate": true,
+      "learned_init_state": null,
+      "kv_share_interval": 2
+    },
+    "limit": null,
+    "timestamp_utc": "2026-12-16T23:09:45Z",
+    "total_elapsed_minutes": 83.06
+  },
+  "benchmarks": {
+    "performance_scaling": {
+      "R=4": {
+        "recurrence": 4,
+        "effective_layers": 20,
+        "ms_per_token": 31.32,
+        "tokens_per_sec": 31.93,
+        "generated_tokens": 64
+      },
+      "R=6": {
+        "recurrence": 6,
+        "effective_layers": 28,
+        "ms_per_token": 43.75,
+        "tokens_per_sec": 22.86,
+        "generated_tokens": 64
+      },
+      "R=8": {
+        "recurrence": 8,
+        "effective_layers": 36,
+        "ms_per_token": 56.26,
+        "tokens_per_sec": 17.77,
+        "generated_tokens": 64
+      },
+      "R=16": {
+        "recurrence": 16,
+        "effective_layers": 68,
+        "ms_per_token": 105.83,
+        "tokens_per_sec": 9.45,
+        "generated_tokens": 64
+      }
+    },
+    "compute_scaling_arc_challenge": {
+      "R=1": {
+        "accuracy": 0.22525597269624573,
+        "accuracy_norm": 0.27047781569965873,
+        "correct_raw": 264,
+        "correct": 317,
+        "total": 1172,
+        "ci95_norm": [
+          0.2458,
+          0.2966
+        ]
+      },
+      "R=2": {
+        "accuracy": 0.24488054607508533,
+        "accuracy_norm": 0.2687713310580205,
+        "correct_raw": 287,
+        "correct": 315,
+        "total": 1172,
+        "ci95_norm": [
+          0.2442,
+          0.2949
+        ]
+      },
+      "R=4": {
+        "accuracy": 0.28668941979522183,
+        "accuracy_norm": 0.310580204778157,
+        "correct_raw": 336,
+        "correct": 364,
+        "total": 1172,
+        "ci95_norm": [
+          0.2847,
+          0.3377
+        ]
+      },
+      "R=6": {
+        "accuracy": 0.29436860068259385,
+        "accuracy_norm": 0.31313993174061433,
+        "correct_raw": 345,
+        "correct": 367,
+        "total": 1172,
+        "ci95_norm": [
+          0.2872,
+          0.3403
+        ]
+      },
+      "R=8": {
+        "accuracy": 0.29180887372013653,
+        "accuracy_norm": 0.318259385665529,
+        "correct_raw": 342,
+        "correct": 373,
+        "total": 1172,
+        "ci95_norm": [
+          0.2922,
+          0.3455
+        ]
+      },
+      "R=16": {
+        "accuracy": 0.2960750853242321,
+        "accuracy_norm": 0.3165529010238908,
+        "correct_raw": 347,
+        "correct": 371,
+        "total": 1172,
+        "ci95_norm": [
+          0.2906,
+          0.3437
+        ]
+      }
+    },
+    "arc_challenge": {
+      "accuracy": 0.29180887372013653,
+      "accuracy_norm": 0.318259385665529,
+      "correct_raw": 342,
+      "correct": 373,
+      "total": 1172,
+      "ci95_norm": [
+        0.2922,
+        0.3455
+      ]
+    },
+    "arc_challenge_r16": {
+      "accuracy": 0.2960750853242321,
+      "accuracy_norm": 0.3165529010238908,
+      "correct_raw": 347,
+      "correct": 371,
+      "total": 1172,
+      "ci95_norm": [
+        0.2906,
+        0.3437
+      ]
+    },
+    "arc_easy": {
+      "accuracy": 0.563973063973064,
+      "accuracy_norm": 0.5252525252525253,
+      "correct_raw": 1340,
+      "correct": 1248,
+      "total": 2376,
+      "ci95_norm": [
+        0.5051,
+        0.5453
+      ]
+    },
+    "openbookqa": {
+      "accuracy": 0.208,
+      "accuracy_norm": 0.352,
+      "correct_raw": 104,
+      "correct": 176,
+      "total": 500,
+      "ci95_norm": [
+        0.3114,
+        0.3948
+      ]
+    },
+    "piqa": {
+      "accuracy": 0.676278563656148,
+      "accuracy_norm": 0.6833514689880305,
+      "correct_raw": 1243,
+      "correct": 1256,
+      "total": 1838,
+      "ci95_norm": [
+        0.6617,
+        0.7042
+      ]
+    },
+    "hellaswag": {
+      "accuracy": 0.36138219478191597,
+      "accuracy_norm": 0.4447321250746863,
+      "correct_raw": 3629,
+      "correct": 4466,
+      "total": 10042,
+      "ci95_norm": [
+        0.435,
+        0.4545
+      ]
+    },
+    "mmlu_5shot": {
+      "accuracy": 0.25324027916251246,
+      "correct": 3556,
+      "total": 14042,
+      "ci95": [
+        0.2461,
+        0.2605
+      ],
+      "stem_accuracy": 0.25126827812593255,
+      "stem_correct": 842,
+      "stem_total": 3351,
+      "per_subject": {
+        "abstract_algebra": {
+          "correct": 26,
+          "total": 100,
+          "accuracy": 0.26
+        },
+        "anatomy": {
+          "correct": 23,
+          "total": 135,
+          "accuracy": 0.1704
+        },
+        "astronomy": {
+          "correct": 27,
+          "total": 152,
+          "accuracy": 0.1776
+        },
+        "business_ethics": {
+          "correct": 30,
+          "total": 100,
+          "accuracy": 0.3
+        },
+        "clinical_knowledge": {
+          "correct": 70,
+          "total": 265,
+          "accuracy": 0.2642
+        },
+        "college_biology": {
+          "correct": 32,
+          "total": 144,
+          "accuracy": 0.2222
+        },
+        "college_chemistry": {
+          "correct": 21,
+          "total": 100,
+          "accuracy": 0.21
+        },
+        "college_computer_science": {
+          "correct": 18,
+          "total": 100,
+          "accuracy": 0.18
+        },
+        "college_mathematics": {
+          "correct": 29,
+          "total": 100,
+          "accuracy": 0.29
+        },
+        "college_medicine": {
+          "correct": 40,
+          "total": 173,
+          "accuracy": 0.2312
+        },
+        "college_physics": {
+          "correct": 22,
+          "total": 102,
+          "accuracy": 0.2157
+        },
+        "computer_security": {
+          "correct": 26,
+          "total": 100,
+          "accuracy": 0.26
+        },
+        "conceptual_physics": {
+          "correct": 64,
+          "total": 235,
+          "accuracy": 0.2723
+        },
+        "econometrics": {
+          "correct": 26,
+          "total": 114,
+          "accuracy": 0.2281
+        },
+        "electrical_engineering": {
+          "correct": 38,
+          "total": 145,
+          "accuracy": 0.2621
+        },
+        "elementary_mathematics": {
+          "correct": 111,
+          "total": 378,
+          "accuracy": 0.2937
+        },
+        "formal_logic": {
+          "correct": 40,
+          "total": 126,
+          "accuracy": 0.3175
+        },
+        "global_facts": {
+          "correct": 32,
+          "total": 100,
+          "accuracy": 0.32
+        },
+        "high_school_biology": {
+          "correct": 56,
+          "total": 310,
+          "accuracy": 0.1806
+        },
+        "high_school_chemistry": {
+          "correct": 40,
+          "total": 203,
+          "accuracy": 0.197
+        },
+        "high_school_computer_science": {
+          "correct": 22,
+          "total": 100,
+          "accuracy": 0.22
+        },
+        "high_school_european_history": {
+          "correct": 37,
+          "total": 165,
+          "accuracy": 0.2242
+        },
+        "high_school_geography": {
+          "correct": 62,
+          "total": 198,
+          "accuracy": 0.3131
+        },
+        "high_school_government_and_politics": {
+          "correct": 56,
+          "total": 193,
+          "accuracy": 0.2902
+        },
+        "high_school_macroeconomics": {
+          "correct": 121,
+          "total": 390,
+          "accuracy": 0.3103
+        },
+        "high_school_mathematics": {
+          "correct": 75,
+          "total": 270,
+          "accuracy": 0.2778
+        },
+        "high_school_microeconomics": {
+          "correct": 60,
+          "total": 238,
+          "accuracy": 0.2521
+        },
+        "high_school_physics": {
+          "correct": 34,
+          "total": 151,
+          "accuracy": 0.2252
+        },
+        "high_school_psychology": {
+          "correct": 129,
+          "total": 545,
+          "accuracy": 0.2367
+        },
+        "high_school_statistics": {
+          "correct": 76,
+          "total": 216,
+          "accuracy": 0.3519
+        },
+        "high_school_us_history": {
+          "correct": 63,
+          "total": 204,
+          "accuracy": 0.3088
+        },
+        "high_school_world_history": {
+          "correct": 61,
+          "total": 237,
+          "accuracy": 0.2574
+        },
+        "human_aging": {
+          "correct": 53,
+          "total": 223,
+          "accuracy": 0.2377
+        },
+        "human_sexuality": {
+          "correct": 33,
+          "total": 131,
+          "accuracy": 0.2519
+        },
+        "international_law": {
+          "correct": 28,
+          "total": 121,
+          "accuracy": 0.2314
+        },
+        "jurisprudence": {
+          "correct": 30,
+          "total": 108,
+          "accuracy": 0.2778
+        },
+        "logical_fallacies": {
+          "correct": 42,
+          "total": 163,
+          "accuracy": 0.2577
+        },
+        "machine_learning": {
+          "correct": 37,
+          "total": 112,
+          "accuracy": 0.3304
+        },
+        "management": {
+          "correct": 22,
+          "total": 103,
+          "accuracy": 0.2136
+        },
+        "marketing": {
+          "correct": 69,
+          "total": 234,
+          "accuracy": 0.2949
+        },
+        "medical_genetics": {
+          "correct": 29,
+          "total": 100,
+          "accuracy": 0.29
+        },
+        "miscellaneous": {
+          "correct": 186,
+          "total": 783,
+          "accuracy": 0.2375
+        },
+        "moral_disputes": {
+          "correct": 89,
+          "total": 346,
+          "accuracy": 0.2572
+        },
+        "moral_scenarios": {
+          "correct": 215,
+          "total": 895,
+          "accuracy": 0.2402
+        },
+        "nutrition": {
+          "correct": 67,
+          "total": 306,
+          "accuracy": 0.219
+        },
+        "philosophy": {
+          "correct": 82,
+          "total": 311,
+          "accuracy": 0.2637
+        },
+        "prehistory": {
+          "correct": 73,
+          "total": 324,
+          "accuracy": 0.2253
+        },
+        "professional_accounting": {
+          "correct": 66,
+          "total": 282,
+          "accuracy": 0.234
+        },
+        "professional_law": {
+          "correct": 375,
+          "total": 1534,
+          "accuracy": 0.2445
+        },
+        "professional_medicine": {
+          "correct": 85,
+          "total": 272,
+          "accuracy": 0.3125
+        },
+        "professional_psychology": {
+          "correct": 155,
+          "total": 612,
+          "accuracy": 0.2533
+        },
+        "public_relations": {
+          "correct": 25,
+          "total": 110,
+          "accuracy": 0.2273
+        },
+        "security_studies": {
+          "correct": 64,
+          "total": 245,
+          "accuracy": 0.2612
+        },
+        "sociology": {
+          "correct": 45,
+          "total": 201,
+          "accuracy": 0.2239
+        },
+        "us_foreign_policy": {
+          "correct": 25,
+          "total": 100,
+          "accuracy": 0.25
+        },
+        "virology": {
+          "correct": 42,
+          "total": 166,
+          "accuracy": 0.253
+        },
+        "world_religions": {
+          "correct": 52,
+          "total": 171,
+          "accuracy": 0.3041
+        }
+      }
+    },
+    "humaneval": {
+      "pass_at_1": 0.18902439024390244,
+      "correct": 31,
+      "total": 164,
+      "ci95": [
+        0.1365,
+        0.2558
+      ],
+      "mode": "chatml",
+      "details": [
+        {
+          "task_id": "HumanEval/0",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/1",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp9g20vu7x.py\", line 38, in <module>\n    check(separate_paren_groups)\n "
+        },
+        {
+          "task_id": "HumanEval/2",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpo0qcreqx.py\", line 24, in <module>\n    check(truncate_number)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/3",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpnwtjkzxq.py\", line 34, in <module>\n    check(below_zero)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/4",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/5",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmplzb4tsjx.py\", line 27, in <module>\n    check(intersperse)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/6",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmpwlr46rmh.py\", line 14\n    from typing import List, Tuple, Dict, List, Union, Optional, List, Tuple, Dict, "
+        },
+        {
+          "task_id": "HumanEval/7",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/8",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpp80zr79r.py\", line 33, in <module>\n    check(sum_product)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/9",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpfw2520on.py\", line 32, in <module>\n    check(rolling_max)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/10",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmphth3irv6.py\", line 34, in <module>\n    check(make_palindrome)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/11",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/12",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/13",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/14",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp94vdqiom.py\", line 28, in <module>\n    check(all_prefixes)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/15",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpag06urc8.py\", line 24, in <module>\n    check(string_sequence)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/16",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpu8163zh4.py\", line 30, in <module>\n    check(count_distinct_character"
+        },
+        {
+          "task_id": "HumanEval/17",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp2m5e7xmf.py\", line 46, in <module>\n    check(parse_music)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/18",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpsyasu8ot.py\", line 31, in <module>\n    check(how_many_times)\n    ~~~~"
+        },
+        {
+          "task_id": "HumanEval/19",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpaji5l_t8.py\", line 31, in <module>\n    check(sort_numbers)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/20",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpp_cpyf41.py\", line 36, in <module>\n    check(find_closest_elements)\n "
+        },
+        {
+          "task_id": "HumanEval/21",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpdn0231am.py\", line 27, in <module>\n    check(rescale_to_unit)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/22",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/23",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/24",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpq164d1md.py\", line 26, in <module>\n    check(largest_divisor)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/25",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpxfrd97yh.py\", line 34, in <module>\n    check(factorize)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/26",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpys_7iroy.py\", line 26, in <module>\n    check(remove_duplicates)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/27",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp3enxlzj2.py\", line 22, in <module>\n    check(flip_case)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/28",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/29",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/30",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/31",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/32",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpzhxy121d.py\", line 60, in <module>\n    check(find_zero)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/33",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpv_teyx8j.py\", line 30, in <module>\n    check(sort_third)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/34",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/35",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/36",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpckzwxo1e.py\", line 33, in <module>\n    check(fizz_buzz)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/37",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpavd63l7m.py\", line 27, in <module>\n    check(sort_even)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/38",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/39",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmplfn4m5ut.py\", line 69\n    if n %\n          ^\nSyntaxError: invalid syntax"
+        },
+        {
+          "task_id": "HumanEval/40",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/41",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp7ytg0rmq.py\", line 82, in <module>\n    check(car_race_collision)\n    "
+        },
+        {
+          "task_id": "HumanEval/42",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/43",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/44",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmptiaynqwt.py\", line 34, in <module>\n    check(change_base)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/45",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/46",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmps6h8gmjp.py\", line 32, in <module>\n    check(fib4)\n    ~~~~~^^^^^^\n  "
+        },
+        {
+          "task_id": "HumanEval/47",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/48",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/49",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpvqbhfh4i.py\", line 41, in <module>\n    check(modp)\n    ~~~~~^^^^^^\n  "
+        },
+        {
+          "task_id": "HumanEval/50",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpcixavhj_.py\", line 32, in <module>\n    check(decode_shift)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/51",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/52",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/53",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/54",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpc3wd0677.py\", line 40, in <module>\n    check(same_chars)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/55",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/56",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpmfrv9bxw.py\", line 44, in <module>\n    check(correct_bracketing)\n    "
+        },
+        {
+          "task_id": "HumanEval/57",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpfqjlw4iw.py\", line 32, in <module>\n    check(monotonic)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/58",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/59",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp1zm2krht.py\", line 35, in <module>\n    check(largest_prime_factor)\n  "
+        },
+        {
+          "task_id": "HumanEval/60",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/61",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/62",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmprdzm8qdc.py\", line 26, in <module>\n    check(derivative)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/63",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/64",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpxdp03k5_.py\", line 36, in <module>\n    check(vowels_count)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/65",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpzfa27r2t.py\", line 28, in <module>\n    check(circular_shift)\n    ~~~~"
+        },
+        {
+          "task_id": "HumanEval/66",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpg2a2nw32.py\", line 37, in <module>\n    check(digitSum)\n    ~~~~~^^^^^"
+        },
+        {
+          "task_id": "HumanEval/67",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpkp01r3n5.py\", line 33, in <module>\n    check(fruit_distribution)\n    "
+        },
+        {
+          "task_id": "HumanEval/68",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmp33kfvjt4.py\", line 57\n    def check(candidate):\nIndentationError: expected an indented block after 'if' st"
+        },
+        {
+          "task_id": "HumanEval/69",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmphe72bccg.py\", line 51, in <module>\n    check(search)\n    ~~~~~^^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/70",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpqgmt0f3w.py\", line 33, in <module>\n    check(strange_sort_list)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/71",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpjqaa__kq.py\", line 26, in <module>\n    check(triangle_area)\n    ~~~~~"
+        },
+        {
+          "task_id": "HumanEval/72",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpc04xfl4s.py\", line 39, in <module>\n    check(will_it_fly)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/73",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmptp1f86nr.py\", line 53, in <module>\n    check(smallest_change)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/74",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpe0xywqt4.py\", line 29, in <module>\n    check(total_match)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/75",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpzmchzgt3.py\", line 34, in <module>\n    check(is_multiply_prime)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/76",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmp_lg2u2tj.py\", line 81\n    if\n      ^\nSyntaxError: invalid syntax"
+        },
+        {
+          "task_id": "HumanEval/77",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmp_jc3aj4y.py\", line 96\n    def check(candidate):\nIndentationError: expected an indented block after 'if' st"
+        },
+        {
+          "task_id": "HumanEval/78",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmpo8z_ufzi.py\", line 4\n    \"\"\"You have been tasked to write a function that receives \n    ^\nSyntaxError: unt"
+        },
+        {
+          "task_id": "HumanEval/79",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpfalc5wua.py\", line 31, in <module>\n    check(decimal_to_binary)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/80",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp1xtnawuz.py\", line 42, in <module>\n    check(is_happy)\n    ~~~~~^^^^^"
+        },
+        {
+          "task_id": "HumanEval/81",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp8z0fcxzl.py\", line 68, in <module>\n    check(numerical_letter_grade)\n"
+        },
+        {
+          "task_id": "HumanEval/82",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpj_q_wnmk.py\", line 36, in <module>\n    check(prime_length)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/83",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpo8xf4nn1.py\", line 32, in <module>\n    check(starts_one_ends)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/84",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpcqsb6y0v.py\", line 35, in <module>\n    check(solve)\n    ~~~~~^^^^^^^\n"
+        },
+        {
+          "task_id": "HumanEval/85",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp3jkngo9m.py\", line 17, in <module>\n    check(add)\n    ~~~~~^^^^^\n  Fi"
+        },
+        {
+          "task_id": "HumanEval/86",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp2zsa2qe5.py\", line 35, in <module>\n    check(anti_shuffle)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/87",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpbb2k_pqn.py\", line 52, in <module>\n    check(get_row)\n    ~~~~~^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/88",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp30x0w5cd.py\", line 42, in <module>\n    check(sort_array)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/89",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp9z_rz67j.py\", line 37, in <module>\n    check(encrypt)\n    ~~~~~^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/90",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmplb4hpdc8.py\", line 36, in <module>\n    check(next_smallest)\n    ~~~~~"
+        },
+        {
+          "task_id": "HumanEval/91",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpxqrq_g8c.py\", line 34, in <module>\n    check(is_bored)\n    ~~~~~^^^^^"
+        },
+        {
+          "task_id": "HumanEval/92",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpps_3jt6s.py\", line 25, in <module>\n    check(any_int)\n    ~~~~~^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/93",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp2p3c8m9u.py\", line 66, in <module>\n    check(encode)\n    ~~~~~^^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/94",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmprashs1t_.py\", line 57, in <module>\n    check(skjkasdkd)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/95",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpt0u1n8cy.py\", line 36, in <module>\n    check(check_dict_case)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/96",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpoxzxjgbm.py\", line 38, in <module>\n    check(count_up_to)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/97",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmpd58p1wcx.py\", line 73\n    if a\n        ^\nSyntaxError: expected ':'"
+        },
+        {
+          "task_id": "HumanEval/98",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmprb5756cp.py\", line 33, in <module>\n    check(count_upper)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/99",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpnhnz_kos.py\", line 21, in <module>\n    check(closest_integer)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/100",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpz632nkof.py\", line 37, in <module>\n    check(make_a_pile)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/101",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmppn2yszff.py\", line 29, in <module>\n    check(words_string)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/102",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmpncyr9750.py\", line 80\n    if y\n        ^\nSyntaxError: expected ':'"
+        },
+        {
+          "task_id": "HumanEval/103",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpca520u81.py\", line 41, in <module>\n    check(rounded_avg)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/104",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpyoxh8ef5.py\", line 32, in <module>\n    check(unique_digits)\n    ~~~~~"
+        },
+        {
+          "task_id": "HumanEval/105",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpwddaj4jr.py\", line 45, in <module>\n    check(by_length)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/106",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpmxe1ymp5.py\", line 33, in <module>\n    check(f)\n    ~~~~~^^^\n  File \""
+        },
+        {
+          "task_id": "HumanEval/107",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpcgs1q7q5.py\", line 49, in <module>\n    check(even_odd_palindrome)\n   "
+        },
+        {
+          "task_id": "HumanEval/108",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpi734bapz.py\", line 33, in <module>\n    check(count_nums)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/109",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp91cjw1yy.py\", line 28, in <module>\n    check(move_one_ball)\n    ~~~~~"
+        },
+        {
+          "task_id": "HumanEval/110",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp3gx5hphb.py\", line 54, in <module>\n    check(exchange)\n    ~~~~~^^^^^"
+        },
+        {
+          "task_id": "HumanEval/111",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp_f5x9ivn.py\", line 43, in <module>\n    check(histogram)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/112",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpc3ufw1g9.py\", line 36, in <module>\n    check(reverse_delete)\n    ~~~~"
+        },
+        {
+          "task_id": "HumanEval/113",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmph96bi4p0.py\", line 37, in <module>\n    check(odd_count)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/114",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp0qpd0gxv.py\", line 40, in <module>\n    check(minSubArraySum)\n    ~~~~"
+        },
+        {
+          "task_id": "HumanEval/115",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpqk95oytn.py\", line 75, in <module>\n    check(max_fill)\n    ~~~~~^^^^^"
+        },
+        {
+          "task_id": "HumanEval/116",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpsh86kxsw.py\", line 33, in <module>\n    check(sort_array)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/117",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmp9nw_e433.py\", line 38\n    return [words[0], words[1], words[2], words[3], words[4\n                        "
+        },
+        {
+          "task_id": "HumanEval/118",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmprp98n0f1.py\", line 46, in <module>\n    check(get_closest_vowel)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/119",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpm2q401na.py\", line 37, in <module>\n    check(match_parens)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/120",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpi5rrzp3y.py\", line 48, in <module>\n    check(maximum)\n    ~~~~~^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/121",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpq84l2efm.py\", line 30, in <module>\n    check(solution)\n    ~~~~~^^^^^"
+        },
+        {
+          "task_id": "HumanEval/122",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpukddxqhk.py\", line 36, in <module>\n    check(add_elements)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/123",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmppa4k9kk8.py\", line 43, in <module>\n    check(get_odd_collatz)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/124",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpfpd1x5mn.py\", line 80, in <module>\n    check(valid_date)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/125",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp9y2ba9e6.py\", line 19, in <module>\n    check(split_words)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/126",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpm4jcsbcq.py\", line 43, in <module>\n    check(is_sorted)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/127",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpz8e5mgh1.py\", line 41, in <module>\n    check(intersection)\n    ~~~~~^"
+        },
+        {
+          "task_id": "HumanEval/128",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpr1a79gba.py\", line 31, in <module>\n    check(prod_signs)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/129",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmpn8vjv9qi.py\", line 41\n    if\n      ^\nSyntaxError: invalid syntax"
+        },
+        {
+          "task_id": "HumanEval/130",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmphlrcubfg.py\", line 36, in <module>\n    check(tri)\n    ~~~~~^^^^^\n  Fi"
+        },
+        {
+          "task_id": "HumanEval/131",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp69pk23kh.py\", line 28, in <module>\n    check(digits)\n    ~~~~~^^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/132",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp908_7vbp.py\", line 36, in <module>\n    check(is_nested)\n    ~~~~~^^^^"
+        },
+        {
+          "task_id": "HumanEval/133",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp39vnczli.py\", line 39, in <module>\n    check(sum_squares)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/134",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmphavyupgq.py\", line 14\n    if not (txt.endswith(' ') ortxt.endswith(' ') == ''):\n            ^^^^^^^^^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/135",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp20afw0ol.py\", line 31, in <module>\n    check(can_arrange)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/136",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpi4jfe438.py\", line 31, in <module>\n    check(largest_smallest_integer"
+        },
+        {
+          "task_id": "HumanEval/137",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmptx9lkv6w.py\", line 38, in <module>\n    check(compare_one)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/138",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmphoty64an.py\", line 25, in <module>\n    check(is_equal_to_sum_even)\n  "
+        },
+        {
+          "task_id": "HumanEval/139",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpyq3wa207.py\", line 32, in <module>\n    check(special_factorial)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/140",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpj8_h9zxl.py\", line 29, in <module>\n    check(fix_spaces)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/141",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpxycif9dl.py\", line 67, in <module>\n    check(file_name_check)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/142",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmplzv6m9xb.py\", line 40, in <module>\n    check(sum_squares)\n    ~~~~~^^"
+        },
+        {
+          "task_id": "HumanEval/143",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpxw0i54zk.py\", line 25, in <module>\n    check(words_in_sentence)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/144",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp87j09pv0.py\", line 45, in <module>\n    check(simplify)\n    ~~~~~^^^^^"
+        },
+        {
+          "task_id": "HumanEval/145",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmprlbvy1m4.py\", line 30, in <module>\n    check(order_by_points)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/146",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpmk1mgwnx.py\", line 31, in <module>\n    check(specialFilter)\n    ~~~~~"
+        },
+        {
+          "task_id": "HumanEval/147",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpr4qs7r6o.py\", line 32, in <module>\n    check(get_max_triples)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/148",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmposgvldkg.py\", line 26, in <module>\n    check(bf)\n    ~~~~~^^^^\n  File"
+        },
+        {
+          "task_id": "HumanEval/149",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpnuon8xae.py\", line 39, in <module>\n    check(sorted_list_sum)\n    ~~~"
+        },
+        {
+          "task_id": "HumanEval/150",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpiknjrgu4.py\", line 38, in <module>\n    check(x_or_y)\n    ~~~~~^^^^^^^"
+        },
+        {
+          "task_id": "HumanEval/151",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp65pg42f_.py\", line 24, in <module>\n    check(double_the_difference)\n "
+        },
+        {
+          "task_id": "HumanEval/152",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/153",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpwa9tvij0.py\", line 46, in <module>\n    check(Strongest_Extension)\n   "
+        },
+        {
+          "task_id": "HumanEval/154",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpkzw4obqg.py\", line 34, in <module>\n    check(cycpattern_check)\n    ~~"
+        },
+        {
+          "task_id": "HumanEval/155",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmph6pt7bul.py\", line 39, in <module>\n    check(even_odd_count)\n    ~~~~"
+        },
+        {
+          "task_id": "HumanEval/156",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpq567z7ik.py\", line 60, in <module>\n    check(int_to_mini_roman)\n    ~"
+        },
+        {
+          "task_id": "HumanEval/157",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpg7fjf20p.py\", line 28, in <module>\n    check(right_angle_triangle)\n  "
+        },
+        {
+          "task_id": "HumanEval/158",
+          "passed": false,
+          "reason": "returncode_1: File \"/tmp/tmpujcbhgzh.py\", line 31\n    words = [word for word in words if len(set(word)) ==\n            ^\nSyntaxError: "
+        },
+        {
+          "task_id": "HumanEval/159",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmpuzrhbgz4.py\", line 50, in <module>\n    check(eat)\n    ~~~~~^^^^^\n  Fi"
+        },
+        {
+          "task_id": "HumanEval/160",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmppvhn2dms.py\", line 50, in <module>\n    check(do_algebra)\n    ~~~~~^^^"
+        },
+        {
+          "task_id": "HumanEval/161",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp8ymggc6z.py\", line 36, in <module>\n    check(solve)\n    ~~~~~^^^^^^^\n"
+        },
+        {
+          "task_id": "HumanEval/162",
+          "passed": true,
+          "reason": "passed"
+        },
+        {
+          "task_id": "HumanEval/163",
+          "passed": false,
+          "reason": "returncode_1: Traceback (most recent call last):\n  File \"/tmp/tmp8zgi20fe.py\", line 30, in <module>\n    check(generate_integers)\n    ~"
+        }
+      ]
+    },
+    "gsm8k": {
+      "accuracy": 0.16906747536012132,
+      "correct": 223,
+      "total": 1319,
+      "ci95": [
+        0.1498,
+        0.1902
+      ],
+      "mode": "chatml"
+    },
+    "math500": {
+      "accuracy": 0.096,
+      "correct": 48,
+      "total": 500,
+      "ci95": [
+        0.0732,
+        0.125
+      ],
+      "mode": "chatml",
+      "by_level": {
+        "1": {
+          "correct": 8,
+          "total": 43,
+          "accuracy": 0.186
+        },
+        "2": {
+          "correct": 19,
+          "total": 90,
+          "accuracy": 0.2111
+        },
+        "3": {
+          "correct": 15,
+          "total": 105,
+          "accuracy": 0.1429
+        },
+        "4": {
+          "correct": 3,
+          "total": 128,
+          "accuracy": 0.0234
+        },
+        "5": {
+          "correct": 3,
+          "total": 134,
+          "accuracy": 0.0224
+        }
+      }
+    },
+    "ifeval": {
+      "strict_prompt_accuracy": 0.18484288354898337,
+      "loose_prompt_accuracy": 0.1977818853974122,
+      "strict_prompt_correct": 100,
+      "loose_prompt_correct": 107,
+      "ci95_strict_prompt": [
+        0.1544,
+        0.2197
+      ],
+      "ci95_loose_prompt": [
+        0.1664,
+        0.2334
+      ],
+      "strict_instruction_accuracy": 0.2805755395683453,
+      "loose_instruction_accuracy": 0.3057553956834532,
+      "instruction_total": 834,
+      "total": 541
+    }
+  },
+  "markdown_summary": "\n### Full Official Benchmark Summary (`kavin251/850M-Looped`)\n\n| Benchmark | Split Size | Metric | Score (95% CI) | Correct / Total |\n| :--- | :---: | :--- | :---: | :---: |\n| **HumanEval** | 164 | Pass@1 (ChatML) | **18.90% \u00b1 6.68%** | 31 / 164 |\n| **GSM8K** | 1,319 | Exact Match (ChatML) | **16.91% \u00b1 2.12%** | 223 / 1,319 |\n| **MATH-500** | 500 | Boxed Match (ChatML) | **9.60% \u00b1 2.90%** | 48 / 500 |\n| **IFEval (Strict Prompt)** | 541 | Strict Prompt Acc | **18.48% \u00b1 3.49%** | 100 / 541 |\n| **IFEval (Loose Prompt)** | 541 | Loose Prompt Acc | **19.78% \u00b1 3.56%** | 107 / 541 |\n| **PIQA** | 1,838 | Length-Norm Acc | **68.34% \u00b1 2.16%** | 1,256 / 1,838 |\n| **ARC-Challenge (R=8)** | 1,172 | Length-Norm Acc | **31.83% \u00b1 2.72%** | 373 / 1,172 |\n| **ARC-Challenge (R=16)** | 1,172 | Length-Norm Acc | **31.66% \u00b1 2.72%** | 371 / 1,172 |\n| **ARC-Easy** | 2,376 | Length-Norm Acc | **52.53% \u00b1 2.01%** | 1,248 / 2,376 |\n| **HellaSwag** | 10,042 | Length-Norm Acc | **44.47% \u00b1 0.97%** | 4,466 / 10,042 |\n| **OpenBookQA** | 500 | Length-Norm Acc | **35.20% \u00b1 4.28%** | 176 / 500 |\n| **MMLU (5-shot)** | 14,042 | 5-shot Acc (57 subj) | **25.32% \u00b1 0.73%** | 3,556 / 14,042 |\n\n#### ARC-Challenge Test-Time Compute Scaling (Full Split)\n| Depth | Effective Layers | Raw Acc | Length-Norm Acc (95% CI) |\n| :---: | :---: | :---: | :---: |\n| `R=1` | 8 | 22.53% | **27.05% \u00b1 2.62%** |\n| `R=2` | 12 | 24.49% | **26.88% \u00b1 2.61%** |\n| `R=4` | 20 | 28.67% | **31.06% \u00b1 2.71%** |\n| `R=6` | 28 | 29.44% | **31.31% \u00b1 2.71%** |\n| `R=8` | 36 | 29.18% | **31.83% \u00b1 2.72%** |\n| `R=16` | 68 | 29.61% | **31.66% \u00b1 2.72%** |"
+}

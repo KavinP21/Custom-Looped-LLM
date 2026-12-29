@@ -21,15 +21,16 @@ from transformers import AutoTokenizer
 
 
 def default_checkpoint_path() -> str:
-    """Prefer checkpoints/foundation.pt when available, falling back to older snapshots."""
+    """Prefer the latest post-trained checkpoint (grpo_final.pt), falling back to older snapshots."""
     for candidate in (
+        "checkpoints/grpo_final.pt",
         "checkpoints/foundation.pt",
         "checkpoints/step-000052788-phase-00.pt",
         "checkpoints/step-000022944-phase-00.pt",
     ):
         if Path(candidate).is_file():
             return candidate
-    return "checkpoints/foundation.pt"
+    return "checkpoints/grpo_final.pt"
 
 
 # ==============================================================================
@@ -801,6 +802,52 @@ class ChatSession:
 BASE_PHASE_NAMES = {'foundation', 'anneal', 'context_8k', 'context_16k', 'context_32k'}
 
 
+class EnhancedRecurrentAdapter:
+    """Wraps training20b.inference.Generator for checkpoints with loop_adapters/halting_gate/kv_share_interval."""
+
+    def __init__(self, checkpoint_path: str, tokenizer_path: str, device: str, context: int = 8192, kv_cache_type: str = 'bf16'):
+        import sys
+        repo_root = str(Path(__file__).resolve().parents[1])
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from training20b.inference import Generator
+        from training20b.cache import StaticKVCache, QuantizedStaticKVCache
+
+        self._StaticKVCache = StaticKVCache
+        self._QuantizedStaticKVCache = QuantizedStaticKVCache
+        self.gen = Generator(
+            checkpoint_path,
+            tokenizer_path=tokenizer_path,
+            device=device,
+            context=context,
+            kv_cache_type=kv_cache_type,
+        )
+        self.max_context = self.gen.context
+        self.device = device
+        self._states = None
+        self._state_seed = None
+
+    @torch.inference_mode()
+    def forward_step(
+        self,
+        input_ids: torch.Tensor,
+        pos_offset: int,
+        caches=None,
+        num_steps: int = 8,
+        state_seed: int = 42,
+        logits_to_keep: Optional[int] = None,
+        kv_cache_type: str = 'bf16',
+    ):
+        if caches is None:
+            cache_cls = self._QuantizedStaticKVCache if kv_cache_type == 'int8' else self._StaticKVCache
+            caches = cache_cls(self.max_context)
+            rng = torch.Generator(device=self.gen.device).manual_seed(state_seed)
+            self._states = self.gen._build_states(input_ids.size(0), self.max_context, rng)
+            self._state_seed = state_seed
+        logits = self.gen.cached_logits(input_ids, caches, self._states, depth=num_steps)
+        return logits.unsqueeze(1), caches
+
+
 class ModelEngine:
     def __init__(self, checkpoint_path: Optional[str] = None, device: Optional[str] = None,
                  kv_cache_type: str = 'bf16'):
@@ -846,33 +893,47 @@ class ModelEngine:
 
         max_ctx = int(ckpt.get('supported_context', 2048))
         rope_factor = float(ckpt.get('rope_factor', max(1.0, max_ctx / 2048.0)))
-        model_cfg = ckpt.get('model_config') or (cfg.get('model') if isinstance(cfg, dict) else None) or {}
-        tied = torch.equal(
-            ckpt['model']['embedding.weight'],
-            ckpt['model'].get('lm_head.weight', ckpt['model']['embedding.weight']),
-        )
-        dtype = torch.bfloat16 if self.device in ('mps', 'cuda') else torch.float32
-        self.model = SuperchargedRecurrentModel(
-            d_model=int(model_cfg.get('d_model', 2816)),
-            vocab_size=int(model_cfg.get('vocab_size', 49152)),
-            n_heads=int(model_cfg.get('n_heads', 44)),
-            n_kv_heads=int(model_cfg.get('n_kv_heads', 11)),
-            d_ff=int(model_cfg.get('d_ff', 7936)),
-            prelude_layers=int(model_cfg.get('prelude_layers', 2)),
-            core_layers=int(model_cfg.get('core_layers', 4)),
-            coda_layers=int(model_cfg.get('coda_layers', 2)),
-            max_context=max_ctx,
-            tie_embeddings=tied,
-            rope_factor=rope_factor,
-        ).to(device=self.device, dtype=dtype)
-        self.model.load_state_dict({k: v.to(dtype) for k, v in ckpt['model'].items()})
-        self.model.eval()
+        enhancements = ckpt.get('enhancements')
 
-        for p in self.model.parameters():
-            p.requires_grad = False
+        if enhancements:
+            del ckpt
+            gc.collect()
+            self.model = EnhancedRecurrentAdapter(
+                self.checkpoint_path,
+                tokenizer_path=tok_source,
+                device=self.device,
+                context=max_ctx,
+                kv_cache_type=self.kv_cache_type,
+            )
+            self.tokenizer = self.model.gen.tokenizer
+        else:
+            model_cfg = ckpt.get('model_config') or (cfg.get('model') if isinstance(cfg, dict) else None) or {}
+            tied = torch.equal(
+                ckpt['model']['embedding.weight'],
+                ckpt['model'].get('lm_head.weight', ckpt['model']['embedding.weight']),
+            )
+            dtype = torch.bfloat16 if self.device in ('mps', 'cuda') else torch.float32
+            self.model = SuperchargedRecurrentModel(
+                d_model=int(model_cfg.get('d_model', 2816)),
+                vocab_size=int(model_cfg.get('vocab_size', 49152)),
+                n_heads=int(model_cfg.get('n_heads', 44)),
+                n_kv_heads=int(model_cfg.get('n_kv_heads', 11)),
+                d_ff=int(model_cfg.get('d_ff', 7936)),
+                prelude_layers=int(model_cfg.get('prelude_layers', 2)),
+                core_layers=int(model_cfg.get('core_layers', 4)),
+                coda_layers=int(model_cfg.get('coda_layers', 2)),
+                max_context=max_ctx,
+                tie_embeddings=tied,
+                rope_factor=rope_factor,
+            ).to(device=self.device, dtype=dtype)
+            self.model.load_state_dict({k: v.to(dtype) for k, v in ckpt['model'].items()})
+            self.model.eval()
 
-        del ckpt
-        gc.collect()
+            for p in self.model.parameters():
+                p.requires_grad = False
+
+            del ckpt
+            gc.collect()
         if self.device == 'mps':
             torch.mps.empty_cache()
 
