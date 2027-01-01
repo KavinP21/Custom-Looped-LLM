@@ -579,3 +579,4 @@ def test_multi_prompt_grpo_and_aopd_strict_on_policy_end_to_end():
                 active = [r for r in m_rows if not r.get('skipped')]
                 assert len(active) == 2
                 assert max(r['max_replay_diff'] for r in active) < 1e-4
+                assert max(r['mean_replay_diff'] for r in active) < 1e-4

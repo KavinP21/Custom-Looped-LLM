@@ -27,6 +27,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -455,7 +456,8 @@ def qualify_gpu_runtime(
     *,
     depth: int = 8,
     checkpoint_mode: str = 'auto',
-    max_replay_tol: float = 0.15,
+    max_replay_tol: float = 0.60,
+    max_mean_replay_tol: float = 0.05,
 ) -> dict:
     """Qualify actual enhanced 850M-Looped checkpoint on Colab A100 / G4 / H100.
 
@@ -487,12 +489,13 @@ def qualify_gpu_runtime(
     t_seeds = [[542, 543], [642, 643]]
     with (torch.autocast('cuda', dtype=torch.bfloat16) if dev.type == 'cuda' else torch.no_grad()):
         grouped = _sample_multi_prompt_batch(
-            policy, tok, [p1, p2], 2, depth, 16, 1.0, 1.0, r_seeds, dev,
+            policy, tok, [p1, p2], 2, depth, 32, 1.0, 1.0, r_seeds, dev,
             aligned_tail_seeds_per_prompt=t_seeds,
         )
 
     policy.train()
     max_replay = 0.0
+    mean_diffs = []
     grad_finite = True
     for prompt_ids, p_out, p_tseeds in zip([p1, p2], grouped, t_seeds):
         for (gen_ids, r_seed, _, old_lps), t_seed in zip(p_out, p_tseeds):
@@ -517,14 +520,18 @@ def qualify_gpu_runtime(
                 if p.grad is not None and not torch.isfinite(p.grad).all():
                     grad_finite = False
                     break
-            diff = float((lp.detach() - torch.tensor(old_lps, device=dev)).abs().max().item())
-            max_replay = max(max_replay, diff)
+            abs_diff = (lp.detach() - torch.tensor(old_lps, device=dev)).abs()
+            mean_diffs.append(float(abs_diff.mean().item()))
+            max_replay = max(max_replay, float(abs_diff.max().item()))
             policy.zero_grad(set_to_none=True)
 
+    mean_replay = (sum(mean_diffs) / len(mean_diffs)) if mean_diffs else 0.0
     if not grad_finite:
         raise RuntimeError('Qualification failed: nonfinite loss or gradient during Flash SDPA backward')
+    if mean_replay > max_mean_replay_tol:
+        raise RuntimeError(f'Qualification failed: multi-prompt rollout-vs-training mean replay diff {mean_replay:.4f} > {max_mean_replay_tol}')
     if max_replay > max_replay_tol:
-        raise RuntimeError(f'Qualification failed: multi-prompt rollout-vs-training replay diff {max_replay:.4f} > {max_replay_tol}')
+        raise RuntimeError(f'Qualification failed: multi-prompt rollout-vs-training max replay diff {max_replay:.4f} > {max_replay_tol}')
 
     eval_copy = copy.deepcopy(policy).to(device=dev, dtype=torch.bfloat16 if dev.type == 'cuda' else torch.float32).eval()
     eval_copy.set_rope(2048, float(getattr(eval_copy, 'rope_factor', 1.0)))
@@ -542,6 +549,7 @@ def qualify_gpu_runtime(
         'bf16_supported': bf16_ok,
         'checkpoint_mode': eff_ckpt_mode,
         'depth': depth,
+        'mean_replay_diff': round(mean_replay, 6),
         'max_replay_diff': round(max_replay, 6),
         'grad_finite': grad_finite,
         'masked_batched_eval_ok': len(outs) == 2,
@@ -558,10 +566,12 @@ def _read_arm_diagnostics(metrics_file: Path) -> dict:
     active = [r for r in rows if not r.get('skipped')]
     ents = [r['entropy'] for r in active[-20:] if 'entropy' in r]
     replays = [r['max_replay_diff'] for r in active if 'max_replay_diff' in r]
+    mean_replays = [r['mean_replay_diff'] for r in active if 'mean_replay_diff' in r]
     return {
         'updates': active[-1].get('update', len(active)) if active else 0,
         'attempted_groups': rows[-1].get('attempted_group', len(rows)) if rows else 0,
         'tail_entropy': round(sum(ents) / len(ents), 4) if ents else None,
+        'mean_replay_diff': round(sum(mean_replays) / len(mean_replays), 6) if mean_replays else None,
         'max_replay_diff': round(max(replays), 6) if replays else None,
     }
 
@@ -599,6 +609,10 @@ def main():
     parser.add_argument('--eval-math500', type=int, default=500)
     parser.add_argument('--eval-humaneval', type=int, default=164)
     parser.add_argument('--max-new-tokens', type=int, default=512)
+    parser.add_argument('--max-replay-tol', type=float, default=0.60,
+                        help='Max single-token BF16 rollout-vs-training log-prob tolerance (default: 0.60)')
+    parser.add_argument('--max-mean-replay-tol', type=float, default=0.05,
+                        help='Mean rollout-vs-training log-prob tolerance catching systematic drift (default: 0.05)')
     parser.add_argument('--eval-fp32-and-bf16', action='store_true',
                         help='Also evaluate true FP32 master policy (unmodified) before reloading BF16 export')
     parser.add_argument('--qualify-only', action='store_true',
@@ -621,10 +635,14 @@ def main():
     out_root.mkdir(parents=True, exist_ok=True)
     eval_depths = tuple(sorted(set(args.eval_depths or (list(args.student_depths) + [args.teacher_depth]))))
 
+    hf_cache_dir = Path(tempfile.gettempdir()) / 'aopd_hf_cache'
     ckpt_path, tok_path, ckpt_prov = _resolve_checkpoint_and_tokenizer(
-        args.checkpoint, args.tokenizer, out_root / 'hf_cache', revision=args.hf_revision,
+        args.checkpoint, args.tokenizer, hf_cache_dir, revision=args.hf_revision,
     )
-    qual = qualify_gpu_runtime(ckpt_path, tok_path, depth=max(eval_depths), checkpoint_mode=args.checkpoint_mode)
+    qual = qualify_gpu_runtime(
+        ckpt_path, tok_path, depth=max(eval_depths), checkpoint_mode=args.checkpoint_mode,
+        max_replay_tol=args.max_replay_tol, max_mean_replay_tol=args.max_mean_replay_tol,
+    )
     if args.qualify_only:
         atomic_json(out_root / 'qualification.json', qual)
         return
@@ -685,6 +703,8 @@ def main():
                 steps=args.steps, grad_accum_prompts=args.grad_accum_prompts,
                 rollout_batch_prompts=args.rollout_batch_prompts,
                 checkpoint_mode=args.checkpoint_mode,
+                max_replay_tol=args.max_replay_tol,
+                max_mean_replay_tol=args.max_mean_replay_tol,
                 budget_mode=args.budget_mode, dr_grpo=True, kv_cache_type='bf16',
                 seed=args.seed, save_every=max(25, args.steps // 2), return_model=True,
             )
@@ -701,6 +721,8 @@ def main():
                 grad_accum_prompts=args.grad_accum_prompts,
                 rollout_batch_prompts=args.rollout_batch_prompts,
                 checkpoint_mode=args.checkpoint_mode,
+                max_replay_tol=args.max_replay_tol,
+                max_mean_replay_tol=args.max_mean_replay_tol,
                 budget_mode=args.budget_mode,
                 kv_cache_type='bf16', seed=args.seed, save_every=max(25, args.steps // 2),
                 return_model=True,

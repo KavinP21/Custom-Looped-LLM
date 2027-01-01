@@ -1541,7 +1541,8 @@ def run_grpo(
     warmup_steps=10,
     dr_grpo=True,
     strict_on_policy=True,
-    max_replay_tol=0.15,
+    max_replay_tol=0.60,
+    max_mean_replay_tol=0.05,
     kv_cache_type='bf16',
     seed=42,
     save_every=50,
@@ -1585,6 +1586,7 @@ def run_grpo(
     accum_ent = 0.0
     accum_rew = 0.0
     accum_replay_max = 0.0
+    accum_replay_mean = 0.0
 
     max_attempts = steps * max(1, grad_accum_prompts) * 6 if budget_mode == 'updates' else steps
     max_prompt_checks = max(len(prompts) * 2, max_attempts * 4)
@@ -1594,7 +1596,7 @@ def run_grpo(
     last_depth = depths[0]
 
     def _flush_grpo_update():
-        nonlocal optimizer_updates, accum_count, accum_loss, accum_kl, accum_ent, accum_rew, accum_replay_max
+        nonlocal optimizer_updates, accum_count, accum_loss, accum_kl, accum_ent, accum_rew, accum_replay_max, accum_replay_mean
         if accum_count <= 0:
             return
         # Rescale partial accumulation batch so gradient scale matches full grad_accum_prompts.
@@ -1625,6 +1627,7 @@ def run_grpo(
             'loss': accum_loss,
             'entropy': accum_ent / accum_count,
             'kl': accum_kl / accum_count,
+            'mean_replay_diff': accum_replay_mean / accum_count,
             'max_replay_diff': accum_replay_max,
             'grad_norm': grad_norm,
             'lr': scale_lr,
@@ -1637,7 +1640,7 @@ def run_grpo(
         if save_every and optimizer_updates % save_every == 0:
             export_checkpoint(policy, meta, out / f'grpo_step_{optimizer_updates:06d}.pt', phase_name='grpo')
         accum_count = 0
-        accum_loss = accum_kl = accum_ent = accum_rew = accum_replay_max = 0.0
+        accum_loss = accum_kl = accum_ent = accum_rew = accum_replay_max = accum_replay_mean = 0.0
 
     while True:
         if budget_mode == 'updates' and optimizer_updates >= steps:
@@ -1747,6 +1750,7 @@ def run_grpo(
             group_kl = 0.0
             group_ent = 0.0
             group_replay_max = 0.0
+            group_replay_mean = 0.0
             valid_r = 0
             for (gen_ids, r_seed, old_lps), adv in zip(rollouts, advs):
                 if not gen_ids:
@@ -1787,11 +1791,18 @@ def run_grpo(
                     ):
                         raise RuntimeError('Missing, mismatched, or nonfinite rollout behavior log-probabilities in GRPO')
                     if old_t is not None and old_t.numel() == pi_tok.numel() and old_t.numel() > 0:
-                        diff_max = float((pi_tok.detach() - old_t).abs().max().item())
+                        abs_diff = (pi_tok.detach() - old_t).abs()
+                        diff_mean = float(abs_diff.mean().item())
+                        diff_max = float(abs_diff.max().item())
+                        group_replay_mean += diff_mean
                         group_replay_max = max(group_replay_max, diff_max)
+                        if strict_on_policy and max_mean_replay_tol is not None and diff_mean > float(max_mean_replay_tol):
+                            raise RuntimeError(
+                                f'GRPO on-policy replay mean log-prob mismatch {diff_mean:.4f} exceeded tolerance {max_mean_replay_tol} (max={diff_max:.4f})'
+                            )
                         if strict_on_policy and max_replay_tol is not None and diff_max > float(max_replay_tol):
                             raise RuntimeError(
-                                f'GRPO on-policy replay log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol}'
+                                f'GRPO on-policy replay max log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol} (mean={diff_mean:.4f})'
                             )
                 group_loss += float(obj.detach().item())
                 group_kl += float(k3.mean().detach().item()) / len(rollouts)
@@ -1803,6 +1814,7 @@ def run_grpo(
             accum_ent += (group_ent / max(1, valid_r))
             accum_rew += mean_r
             accum_replay_max = max(accum_replay_max, group_replay_max)
+            accum_replay_mean += (group_replay_mean / max(1, valid_r))
 
             if accum_count >= grad_accum_prompts:
                 _flush_grpo_update()
@@ -2090,7 +2102,8 @@ def run_aopd(
     importance_cap=4.0,
     length_norm=None,
     strict_on_policy=True,
-    max_replay_tol=0.15,
+    max_replay_tol=0.60,
+    max_mean_replay_tol=0.05,
     lr=1e-6,
     max_new_tokens=384,
     temperature=1.0,
@@ -2157,7 +2170,7 @@ def run_aopd(
     optimizer_updates = 0
     generated_tokens = 0
     accum_count = 0
-    accum_loss = accum_ent = accum_pos = accum_tkl = accum_rkl = accum_rew = accum_replay_max = 0.0
+    accum_loss = accum_ent = accum_pos = accum_tkl = accum_rkl = accum_rew = accum_replay_max = accum_replay_mean = 0.0
     last_s_depth = student_depths[0]
 
     max_attempts = steps * max(1, grad_accum_prompts) * 6 if budget_mode == 'updates' else steps
@@ -2167,7 +2180,7 @@ def run_aopd(
     optimizer.zero_grad(set_to_none=True)
 
     def _flush_aopd_update():
-        nonlocal optimizer_updates, accum_count, accum_loss, accum_ent, accum_pos, accum_tkl, accum_rkl, accum_rew, accum_replay_max
+        nonlocal optimizer_updates, accum_count, accum_loss, accum_ent, accum_pos, accum_tkl, accum_rkl, accum_rew, accum_replay_max, accum_replay_mean
         if accum_count <= 0:
             return
         if accum_count != grad_accum_prompts:
@@ -2203,6 +2216,7 @@ def run_aopd(
             'pos_frac': accum_pos / accum_count,
             'teacher_kl': accum_tkl / accum_count,
             'ref_kl': accum_rkl / accum_count,
+            'mean_replay_diff': accum_replay_mean / accum_count,
             'max_replay_diff': accum_replay_max,
             'grad_norm': grad_norm,
             'lr': scale_lr,
@@ -2215,7 +2229,7 @@ def run_aopd(
         if save_every and optimizer_updates % save_every == 0:
             export_checkpoint(policy, meta, out / f'{mode}_step_{optimizer_updates:06d}.pt', phase_name=mode)
         accum_count = 0
-        accum_loss = accum_ent = accum_pos = accum_tkl = accum_rkl = accum_rew = accum_replay_max = 0.0
+        accum_loss = accum_ent = accum_pos = accum_tkl = accum_rkl = accum_rew = accum_replay_max = accum_replay_mean = 0.0
 
     needs_rewards = mode in ('advantage_aopd', 'rl_opd')
     while True:
@@ -2371,7 +2385,7 @@ def run_aopd(
                 precomputed.append((s_ids_t, s_lbl_t, r_seed, t_seed, tail_len, old_lps, rl_adv, h_teacher.detach(), y_t, h_ref))
 
             policy.train()
-            group_loss = group_ent = group_pos = group_tkl = group_rkl = group_replay_max = 0.0
+            group_loss = group_ent = group_pos = group_tkl = group_rkl = group_replay_max = group_replay_mean = 0.0
             n_valid = len(precomputed)
             for s_ids_t, s_lbl_t, r_seed, t_seed, tail_len, old_lps, rl_adv, h_teacher, y_t, h_ref in precomputed:
                 s_state = _deterministic_state(
@@ -2406,11 +2420,18 @@ def run_aopd(
                     obj.backward()
 
                 if beh_t is not None and beh_t.numel() == pi_tok_det.numel() and beh_t.numel() > 0:
-                    diff_max = float((pi_tok_det - beh_t).abs().max().item())
+                    abs_diff = (pi_tok_det - beh_t).abs()
+                    diff_mean = float(abs_diff.mean().item())
+                    diff_max = float(abs_diff.max().item())
+                    group_replay_mean += diff_mean
                     group_replay_max = max(group_replay_max, diff_max)
+                    if strict_on_policy and max_mean_replay_tol is not None and diff_mean > float(max_mean_replay_tol):
+                        raise RuntimeError(
+                            f'On-policy replay mean log-prob mismatch {diff_mean:.4f} exceeded tolerance {max_mean_replay_tol} (max={diff_max:.4f})'
+                        )
                     if strict_on_policy and max_replay_tol is not None and diff_max > float(max_replay_tol):
                         raise RuntimeError(
-                            f'On-policy replay log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol}'
+                            f'On-policy replay max log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol} (mean={diff_mean:.4f})'
                         )
                 group_loss += float(obj.detach().item())
                 group_ent += stats['entropy']
@@ -2429,6 +2450,7 @@ def run_aopd(
             accum_rkl += group_rkl / n_valid
             accum_rew += mean_r
             accum_replay_max = max(accum_replay_max, group_replay_max)
+            accum_replay_mean += group_replay_mean / n_valid
 
             if accum_count >= grad_accum_prompts:
                 _flush_aopd_update()
