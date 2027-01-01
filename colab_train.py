@@ -14,7 +14,7 @@ import torch
 from training20b.audit import audit, revalidate_audit
 from training20b.checkpoint import matches_migration
 from training20b.config import config_identity, load_config
-from training20b.posttrain import run_dpo, run_grpo, run_sft_plus
+from training20b.posttrain import run_aopd, run_dpo, run_grpo, run_sft_plus
 from training20b.profile import checkpoint_parity, parity, qualify as full_qualify
 from training20b.train import train as run_train
 from training20b.utils import atomic_json, code_identity
@@ -107,7 +107,9 @@ def sync_outputs(output_dir, drive_dir):
     for name in ('latest.json', 'complete.json', 'metrics.jsonl', 'timing.jsonl',
                  'data_audit.json', 'campaign.json', 'quality_gate_failed.json',
                  'sft_plus_metrics.jsonl', 'sft_plus_summary.json',
-                 'dpo_metrics.jsonl', 'dpo_summary.json', 'grpo_metrics.jsonl', 'grpo_summary.json'):
+                 'dpo_metrics.jsonl', 'dpo_summary.json', 'grpo_metrics.jsonl', 'grpo_summary.json',
+                 'aopd_metrics.jsonl', 'aopd_summary.json', 'vanilla_opd_metrics.jsonl',
+                 'vanilla_opd_summary.json', 'asymmetric_aopd_metrics.jsonl', 'asymmetric_aopd_summary.json'):
         _atomic_copy(src_dir / name, dst_dir / name)
 
     for pat in ('*.baseline.json', '*.validation.json', '*.retention*.json'):
@@ -300,6 +302,22 @@ def cmd_grpo(args):
         sync_outputs(args.output, args.drive_dir)
 
 
+def cmd_aopd(args):
+    try:
+        run_aopd(
+            args.checkpoint, args.dataset, args.output,
+            tokenizer_path=args.tokenizer, device=args.device, context=args.context,
+            mode=args.aopd_mode, group_size=args.group_size, dist_coef=args.dist_coef,
+            fkl_coef=args.fkl_coef, kl_coef=args.kl_coef, topk_support=args.topk_support,
+            lr=args.lr, max_new_tokens=args.max_new_tokens, temperature=args.temperature,
+            top_p=args.top_p, student_depths=tuple(args.depths), teacher_depth=args.teacher_depth,
+            steps=args.steps, kv_cache_type=args.kv_cache_type, seed=args.seed,
+            save_every=args.save_every,
+        )
+    finally:
+        sync_outputs(args.output, args.drive_dir)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='cmd', required=True)
@@ -327,7 +345,7 @@ def main():
     p_train.add_argument('--segment-seconds', type=int, default=41400)
     p_train.add_argument('--drive-dir', default='')
 
-    for name in ('sft-plus', 'dpo', 'grpo'):
+    for name in ('sft-plus', 'dpo', 'grpo', 'aopd'):
         p = sub.add_parser(name, help=f'Run {name.upper()} post-training and sync outputs to Drive.')
         p.add_argument('--checkpoint', required=True)
         p.add_argument('--dataset', required=True)
@@ -336,7 +354,7 @@ def main():
         p.add_argument('--device', default='cuda')
         p.add_argument('--context', type=int, default=2048)
         p.add_argument('--lr', type=float, default=1e-5 if name == 'sft-plus' else 5e-7)
-        p.add_argument('--depths', type=int, nargs='+', default=[4, 6, 8] if name != 'grpo' else [6, 8])
+        p.add_argument('--depths', type=int, nargs='+', default=[4, 8] if name == 'aopd' else ([4, 6, 8] if name != 'grpo' else [6, 8]))
         p.add_argument('--seed', type=int, default=42)
         p.add_argument('--save-every', type=int, default=200 if name == 'sft-plus' else 100 if name == 'dpo' else 50)
         p.add_argument('--drive-dir', default='')
@@ -360,7 +378,7 @@ def main():
             p.add_argument('--epochs', type=int, default=1)
             p.add_argument('--batch-size', type=int, default=8)
             p.add_argument('--max-steps', type=int)
-        else:
+        elif name == 'grpo':
             p.add_argument('--group-size', type=int, default=8)
             p.add_argument('--kl-coef', type=float, default=0.04)
             p.add_argument('--max-new-tokens', type=int, default=384)
@@ -369,6 +387,19 @@ def main():
             p.add_argument('--steps', type=int, default=200)
             p.add_argument('--dr-grpo', action='store_true')
             p.add_argument('--kv-cache-type', choices=('bf16', 'int8'), default='bf16')
+        else:
+            p.add_argument('--aopd-mode', choices=('vanilla_opd', 'asymmetric_aopd', 'aopd'), default='aopd')
+            p.add_argument('--group-size', type=int, default=4)
+            p.add_argument('--dist-coef', type=float, default=0.5)
+            p.add_argument('--fkl-coef', type=float, default=0.5)
+            p.add_argument('--kl-coef', type=float, default=0.02)
+            p.add_argument('--topk-support', type=int, default=64)
+            p.add_argument('--teacher-depth', type=int, default=8)
+            p.add_argument('--max-new-tokens', type=int, default=384)
+            p.add_argument('--temperature', type=float, default=0.7)
+            p.add_argument('--top-p', type=float, default=0.95)
+            p.add_argument('--steps', type=int, default=150)
+            p.add_argument('--kv-cache-type', choices=('bf16', 'int8'), default='int8')
 
     args = parser.parse_args()
     handlers = {
@@ -378,6 +409,7 @@ def main():
         'sft-plus': cmd_sft_plus,
         'dpo': cmd_dpo,
         'grpo': cmd_grpo,
+        'aopd': cmd_aopd,
     }
     try:
         handlers[args.cmd](args)

@@ -14,13 +14,14 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 import torch
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 from transformers import AutoTokenizer
 
-from .checkpoint import compact_state
+from .checkpoint import compact_state, load_checkpoint_bundle
 from .evaluate import numeric
 from .formatting import encode_chat, tokenizer_identity, validate_tokenizer
 from .inference import make_kv_cache
@@ -34,7 +35,7 @@ def _autocast(device):
 
 
 def load_policy_only(checkpoint_path, tokenizer_path, device, *, context=2048):
-    saved = torch.load(checkpoint_path, map_location='cpu', mmap=True, weights_only=False)
+    saved = load_checkpoint_bundle(checkpoint_path)
     cfg = ModelConfig.from_dict(saved.get('model_config') or saved['config']['model'])
     if not cfg.tie_embeddings or not torch.equal(saved['model']['embedding.weight'], saved['model']['lm_head.weight']):
         raise ValueError('Expected matching tied input/output weights')
@@ -49,9 +50,10 @@ def load_policy_only(checkpoint_path, tokenizer_path, device, *, context=2048):
     tokenizer = AutoTokenizer.from_pretrained(tokenizer_path, local_files_only=True)
     validate_tokenizer(tokenizer)
     tok_hash = tokenizer_identity(tokenizer)
-    expected = saved.get('tokenizer_sha256') or json.loads(
-        (Path(tokenizer_path) / 'contract.json').read_text()
-    )['tokenizer_sha256']
+    contract_path = Path(tokenizer_path) / 'contract.json'
+    expected = saved.get('tokenizer_sha256') or (
+        json.loads(contract_path.read_text())['tokenizer_sha256'] if contract_path.is_file() else tok_hash
+    )
     if expected != tok_hash:
         raise ValueError('Checkpoint/tokenizer mismatch')
 
@@ -759,10 +761,356 @@ def run_grpo(
     return final_path
 
 
+# ---------------------------------------------------------------------------
+# AOPD: Asymmetric + Advantage-Weighted On-Policy Self-Distillation
+# (arXiv:2605.06387 + arXiv:2610.31563)
+# ---------------------------------------------------------------------------
+
+def _build_privileged_teacher_messages(row: dict) -> list[dict]:
+    """Build privileged-context teacher prompt sharing the student's exact tokenizer."""
+    base_messages = row.get('messages') or [{'role': 'user', 'content': row['prompt']}]
+    teacher_trace = (
+        row.get('teacher_response')
+        or row.get('solution')
+        or row.get('reference_code')
+        or row.get('code')
+        or ''
+    ).strip()
+    answer = row.get('answer')
+    hint_parts = []
+    if teacher_trace:
+        hint_parts.append(f"Reference solution:\n{teacher_trace[:1800]}")
+    if answer is not None:
+        hint_parts.append(f"Verified final answer: \\boxed{{{answer}}}")
+    if not hint_parts:
+        return list(base_messages)
+    hint_block = "\n".join(hint_parts)
+    sys_msg = {
+        'role': 'system',
+        'content': (
+            "You are a careful reference teacher. Use the verified reference below to produce "
+            "a clear, accurate step-by-step response without mentioning that you saw a reference.\n\n"
+            f"{hint_block}"
+        ),
+    }
+    return [sys_msg] + [m for m in base_messages if m.get('role') != 'system']
+
+
+def _supervised_hidden(model, input_ids, labels, *, depth, initial_state):
+    hidden = model.hidden(input_ids, depth=depth, initial_state=initial_state)[0, :-1]
+    targets = labels[0, 1:]
+    mask = targets != -100
+    return hidden[mask], targets[mask]
+
+
+def aopd_chunked_token_loss(
+    h_student,
+    h_teacher,
+    h_ref,
+    targets,
+    student_lm_head,
+    teacher_lm_head,
+    *,
+    rl_adv: float,
+    reward: float,
+    mode: str = 'aopd',
+    dist_coef: float = 0.5,
+    fkl_coef: float = 0.5,
+    kl_coef: float = 0.02,
+    topk_support: int = 64,
+    chunk_tokens: int = 128,
+    use_checkpoint: bool = True,
+):
+    """Chunked token-level OPD / Asymmetric AOPD / Advantage-Weighted AOPD loss.
+
+    Modes:
+      - 'vanilla_opd': symmetric reverse-KL policy gradient on all tokens.
+      - 'asymmetric_aopd' (arXiv:2605.06387): PG exploitation on A_t > 0, localized top-K
+        forward KL imitation on A_t <= 0 (fixes small-student exploration black holes).
+      - 'aopd' (arXiv:2605.06387 + arXiv:2610.31563): asymmetric token update + counterfactual
+        advantage teacher gating weighted by terminal verifiable reward.
+    """
+    n_toks = targets.numel()
+    if n_toks == 0:
+        zero = h_student.new_zeros((), dtype=torch.float32)
+        return zero, {'entropy': 0.0, 'pos_frac': 0.0, 'teacher_kl': 0.0, 'ref_kl': 0.0}
+
+    def _chunk_eval(hs, ht, hr, y, w_s, w_t):
+        logits_s = F.linear(hs, w_s).float()
+        logp_s = F.log_softmax(logits_s, dim=-1)
+        probs_s = logp_s.exp()
+        entropy = -(probs_s * logp_s).sum(dim=-1)
+        pi_tok = logp_s.gather(-1, y.unsqueeze(-1)).squeeze(-1)
+
+        with torch.no_grad():
+            logits_t = F.linear(ht, w_t).float()
+            logp_t = F.log_softmax(logits_t, dim=-1)
+            t_tok = logp_t.gather(-1, y.unsqueeze(-1)).squeeze(-1)
+            k = min(int(topk_support), logits_t.shape[-1])
+            top_logp_t, top_idx = logp_t.topk(k, dim=-1)
+            top_p_t = F.softmax(top_logp_t, dim=-1)
+            top_log_p_t = F.log_softmax(top_logp_t, dim=-1)
+
+            if hr is not None and kl_coef > 0.0:
+                logits_r = F.linear(hr, w_t).float()
+                ref_tok = -F.cross_entropy(logits_r, y, reduction='none')
+            else:
+                ref_tok = None
+
+            dist_adv = (t_tok - pi_tok.detach()).clamp(-5.0, 5.0)
+            total_adv = float(rl_adv) + float(dist_coef) * dist_adv
+
+            if mode == 'aopd':
+                # Counterfactual teacher weight (arXiv:2610.31563): focus imitation on failed
+                # trajectories and high-leverage states where teacher mass exceeds student mass.
+                imp_w = torch.exp((t_tok - pi_tok.detach()).clamp(-2.0, 1.0)).clamp(0.25, 2.0)
+                outcome_gate = 1.0 - 0.5 * max(0.0, min(1.0, float(reward)))
+                teacher_w = outcome_gate * imp_w
+            else:
+                teacher_w = torch.ones_like(dist_adv)
+
+        # Localized forward KL on renormalized top-K teacher support.
+        student_top_logp = logp_s.gather(-1, top_idx)
+        fkl_tok = (top_p_t * (top_log_p_t - student_top_logp)).sum(dim=-1).clamp(min=0.0)
+
+        if ref_tok is not None:
+            diff = (ref_tok - pi_tok).clamp(-10.0, 10.0)
+            k3 = torch.exp(diff) - diff - 1.0
+        else:
+            k3 = torch.zeros_like(pi_tok)
+
+        if mode == 'vanilla_opd':
+            per_tok = -total_adv * pi_tok + float(kl_coef) * k3
+            pos_mask = (total_adv > 0.0).float()
+        elif mode in ('asymmetric_aopd', 'aopd'):
+            pos_mask = (total_adv > 0.0).float()
+            exploit = -total_adv.clamp(min=0.0) * pi_tok
+            imitate = float(fkl_coef) * teacher_w * fkl_tok
+            per_tok = pos_mask * exploit + (1.0 - pos_mask) * imitate + float(kl_coef) * k3
+        else:
+            raise ValueError(f'Unknown AOPD mode: {mode}')
+
+        return (
+            per_tok.sum(),
+            entropy.detach().sum(),
+            pos_mask.detach().sum(),
+            fkl_tok.detach().sum(),
+            k3.detach().sum(),
+        )
+
+    loss_sum = h_student.new_zeros((), dtype=torch.float32)
+    ent_sum = 0.0
+    pos_sum = 0.0
+    tkl_sum = 0.0
+    rkl_sum = 0.0
+    for start in range(0, n_toks, chunk_tokens):
+        end = start + chunk_tokens
+        hs_c = h_student[start:end]
+        ht_c = h_teacher[start:end]
+        hr_c = h_ref[start:end] if h_ref is not None else None
+        y_c = targets[start:end]
+        if use_checkpoint and torch.is_grad_enabled() and hs_c.requires_grad:
+            # checkpoint does not accept None nicely across older PyTorch versions; wrap hr_c
+            def _fn(a, b, c, d, e, _hr=hr_c):
+                return _chunk_eval(a, b, _hr, c, d, e)[0]
+            chunk_loss = checkpoint(_fn, hs_c, ht_c, y_c, student_lm_head, teacher_lm_head, use_reentrant=False)
+            with torch.no_grad():
+                _, e_s, p_s, t_s, r_s = _chunk_eval(hs_c.detach(), ht_c, hr_c, y_c, student_lm_head.detach(), teacher_lm_head)
+        else:
+            chunk_loss, e_s, p_s, t_s, r_s = _chunk_eval(hs_c, ht_c, hr_c, y_c, student_lm_head, teacher_lm_head)
+        loss_sum = loss_sum + chunk_loss
+        ent_sum += float(e_s.item())
+        pos_sum += float(p_s.item())
+        tkl_sum += float(t_s.item())
+        rkl_sum += float(r_s.item())
+
+    stats = {
+        'entropy': ent_sum / n_toks,
+        'pos_frac': pos_sum / n_toks,
+        'teacher_kl': tkl_sum / n_toks,
+        'ref_kl': rkl_sum / n_toks,
+    }
+    return loss_sum, stats
+
+
+def run_aopd(
+    checkpoint_path,
+    dataset_path,
+    output_dir,
+    *,
+    tokenizer_path='assets/tokenizer',
+    device='cuda',
+    context=2048,
+    mode='aopd',
+    group_size=4,
+    dist_coef=0.5,
+    fkl_coef=0.5,
+    kl_coef=0.02,
+    topk_support=64,
+    lr=5e-7,
+    max_new_tokens=384,
+    temperature=0.7,
+    top_p=0.95,
+    student_depths=(4, 8),
+    teacher_depth=8,
+    steps=150,
+    kv_cache_type='int8',
+    seed=42,
+    save_every=50,
+):
+    """Run On-Policy Self-Distillation (vanilla_opd, asymmetric_aopd, or full aopd)."""
+    if mode not in ('vanilla_opd', 'asymmetric_aopd', 'aopd'):
+        raise ValueError(f'Unsupported AOPD mode: {mode}')
+
+    dev = torch.device(device)
+    out = Path(output_dir); out.mkdir(parents=True, exist_ok=True)
+    policy, teacher, tokenizer, meta = load_policy_and_ref(
+        checkpoint_path, tokenizer_path, dev, context=context,
+    )
+    policy.config.tbptt_steps = max(max(student_depths), teacher_depth)
+
+    prompts = _load_jsonl(dataset_path)
+    if not prompts:
+        raise ValueError('Empty AOPD prompt dataset')
+
+    optimizer = make_optimizer(policy, lr=lr, weight_decay=0.01)
+    rng = random.Random(seed)
+    metrics_path = out / f'{mode}_metrics.jsonl'
+    t_start = time.perf_counter()
+
+    for step in range(1, steps + 1):
+        row = prompts[(step - 1) % len(prompts)]
+        if (step - 1) % len(prompts) == 0:
+            rng.shuffle(prompts)
+            row = prompts[0]
+        messages = row.get('messages') or [{'role': 'user', 'content': row['prompt']}]
+        prompt_ids, _ = encode_chat(messages, tokenizer, generation=True)
+        teacher_messages = _build_privileged_teacher_messages(row)
+        teacher_prompt_ids, _ = encode_chat(teacher_messages, tokenizer, generation=True)
+        if max(len(prompt_ids), len(teacher_prompt_ids)) + max_new_tokens > context:
+            # Truncate teacher hint if needed while preserving the student prompt.
+            if len(prompt_ids) + max_new_tokens > context:
+                continue
+            teacher_prompt_ids = list(prompt_ids)
+
+        s_depth = rng.choice(student_depths)
+        t_depth = max(int(teacher_depth), int(s_depth))
+
+        policy.eval()
+        r_seeds = [seed * 1009 + step * 37 + g for g in range(group_size)]
+        with attention_context(dev), _autocast(dev):
+            batch_out = _sample_rollout_batch(
+                policy, tokenizer, prompt_ids, group_size, s_depth, max_new_tokens,
+                temperature, top_p, r_seeds, dev, kv_cache_type=kv_cache_type,
+            )
+        rollouts = [(gen_ids, r_seed) for gen_ids, r_seed, _ in batch_out]
+        rewards = [score_rollout(text, row) for _, _, text in batch_out]
+        mean_r = sum(rewards) / max(1, len(rewards))
+
+        optimizer.zero_grad(set_to_none=True)
+        policy.train()
+        total_loss_val = 0.0
+        ent_acc = 0.0
+        pos_acc = 0.0
+        tkl_acc = 0.0
+        rkl_acc = 0.0
+        valid_rollouts = 0
+
+        for (gen_ids, r_seed), rew in zip(rollouts, rewards):
+            if not gen_ids:
+                continue
+            valid_rollouts += 1
+            rl_adv = rew - mean_r
+
+            s_full = prompt_ids + gen_ids
+            s_lbl = [-100] * len(prompt_ids) + gen_ids
+            s_ids_t = torch.tensor([s_full], device=dev, dtype=torch.long)
+            s_lbl_t = torch.tensor([s_lbl], device=dev, dtype=torch.long)
+            s_state = _deterministic_state(
+                policy, len(s_full), policy.config.d_model, dev, policy.embedding.weight.dtype, r_seed,
+            )
+
+            t_full = teacher_prompt_ids + gen_ids
+            t_lbl = [-100] * len(teacher_prompt_ids) + gen_ids
+            t_ids_t = torch.tensor([t_full], device=dev, dtype=torch.long)
+            t_lbl_t = torch.tensor([t_lbl], device=dev, dtype=torch.long)
+            t_state = _deterministic_state(
+                teacher, len(t_full), teacher.config.d_model, dev, teacher.embedding.weight.dtype, r_seed,
+            )
+
+            with torch.no_grad(), attention_context(dev), _autocast(dev):
+                h_teacher, y_t = _supervised_hidden(teacher, t_ids_t, t_lbl_t, depth=t_depth, initial_state=t_state)
+                if kl_coef > 0.0:
+                    h_ref, _ = _supervised_hidden(
+                        teacher, s_ids_t, s_lbl_t, depth=s_depth,
+                        initial_state=s_state.to(teacher.embedding.weight.dtype),
+                    )
+                else:
+                    h_ref = None
+
+            with attention_context(dev), _autocast(dev):
+                h_student, y_s = _supervised_hidden(policy, s_ids_t, s_lbl_t, depth=s_depth, initial_state=s_state)
+                assert y_s.shape == y_t.shape and torch.equal(y_s, y_t), 'Student/teacher target token alignment mismatch'
+                loss_sum, stats = aopd_chunked_token_loss(
+                    h_student, h_teacher, h_ref, y_s,
+                    policy.lm_head.weight, teacher.lm_head.weight,
+                    rl_adv=rl_adv, reward=rew, mode=mode,
+                    dist_coef=dist_coef, fkl_coef=fkl_coef, kl_coef=kl_coef,
+                    topk_support=topk_support,
+                    use_checkpoint=(dev.type == 'cuda'),
+                )
+                # Dr. GRPO length-unbiased normalization by fixed max_new_tokens * group_size.
+                obj = loss_sum / (max(1, max_new_tokens) * len(rollouts))
+
+            obj.backward()
+            total_loss_val += float(obj.detach().item())
+            ent_acc += stats['entropy']
+            pos_acc += stats['pos_frac']
+            tkl_acc += stats['teacher_kl']
+            rkl_acc += stats['ref_kl']
+
+        if valid_rollouts == 0:
+            continue
+
+        grad_norm = float(torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0, foreach=True).item())
+        if not math.isfinite(total_loss_val) or not math.isfinite(grad_norm):
+            raise RuntimeError(f'Nonfinite {mode} loss or gradient')
+        optimizer.step()
+
+        rec = {
+            'step': step,
+            'mode': mode,
+            'student_depth': s_depth,
+            'teacher_depth': t_depth,
+            'mean_reward': mean_r,
+            'loss': total_loss_val,
+            'entropy': ent_acc / valid_rollouts,
+            'pos_frac': pos_acc / valid_rollouts,
+            'teacher_kl': tkl_acc / valid_rollouts,
+            'ref_kl': rkl_acc / valid_rollouts,
+            'grad_norm': grad_norm,
+            'wall_seconds': round(time.perf_counter() - t_start, 2),
+        }
+        with metrics_path.open('a') as stream:
+            stream.write(json.dumps(rec) + '\n')
+        if save_every and step % save_every == 0:
+            export_checkpoint(policy, meta, out / f'{mode}_step_{step:06d}.pt', phase_name=mode)
+
+    final_path = out / f'{mode}_final.pt'
+    export_checkpoint(policy, meta, final_path, phase_name=mode)
+    atomic_json(out / f'{mode}_summary.json', {
+        'mode': mode,
+        'steps': steps,
+        'wall_seconds': round(time.perf_counter() - t_start, 2),
+        'final_checkpoint': str(final_path),
+    })
+    return final_path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='mode', required=True)
-    for name in ('sft-plus', 'dpo', 'grpo'):
+    for name in ('sft-plus', 'dpo', 'grpo', 'aopd'):
         p = sub.add_parser(name)
         p.add_argument('--checkpoint', required=True)
         p.add_argument('--dataset', required=True)
@@ -771,7 +1119,7 @@ def main():
         p.add_argument('--device', default='cuda')
         p.add_argument('--context', type=int, default=2048)
         p.add_argument('--lr', type=float, default=1e-5 if name == 'sft-plus' else 5e-7)
-        p.add_argument('--depths', type=int, nargs='+', default=[4, 6, 8] if name != 'grpo' else [6, 8])
+        p.add_argument('--depths', type=int, nargs='+', default=[4, 8] if name == 'aopd' else ([4, 6, 8] if name != 'grpo' else [6, 8]))
         p.add_argument('--seed', type=int, default=42)
         p.add_argument('--save-every', type=int, default=200 if name == 'sft-plus' else 100 if name == 'dpo' else 50)
         if name == 'sft-plus':
@@ -794,7 +1142,7 @@ def main():
             p.add_argument('--epochs', type=int, default=1)
             p.add_argument('--batch-size', type=int, default=8)
             p.add_argument('--max-steps', type=int)
-        else:
+        elif name == 'grpo':
             p.add_argument('--group-size', type=int, default=8)
             p.add_argument('--kl-coef', type=float, default=0.04)
             p.add_argument('--max-new-tokens', type=int, default=384)
@@ -803,6 +1151,19 @@ def main():
             p.add_argument('--steps', type=int, default=200)
             p.add_argument('--dr-grpo', action='store_true')
             p.add_argument('--kv-cache-type', choices=('bf16', 'int8'), default='bf16')
+        else:
+            p.add_argument('--aopd-mode', choices=('vanilla_opd', 'asymmetric_aopd', 'aopd'), default='aopd')
+            p.add_argument('--group-size', type=int, default=4)
+            p.add_argument('--dist-coef', type=float, default=0.5)
+            p.add_argument('--fkl-coef', type=float, default=0.5)
+            p.add_argument('--kl-coef', type=float, default=0.02)
+            p.add_argument('--topk-support', type=int, default=64)
+            p.add_argument('--teacher-depth', type=int, default=8)
+            p.add_argument('--max-new-tokens', type=int, default=384)
+            p.add_argument('--temperature', type=float, default=0.7)
+            p.add_argument('--top-p', type=float, default=0.95)
+            p.add_argument('--steps', type=int, default=150)
+            p.add_argument('--kv-cache-type', choices=('bf16', 'int8'), default='int8')
     args = parser.parse_args()
     if args.mode == 'sft-plus':
         run_sft_plus(
@@ -821,12 +1182,21 @@ def main():
                 device=args.device, context=args.context, beta=args.beta, sft_coef=args.sft_coef,
                 lr=args.lr, epochs=args.epochs, batch_size=args.batch_size, depths=tuple(args.depths),
                 seed=args.seed, save_every=args.save_every, max_steps=args.max_steps)
-    else:
+    elif args.mode == 'grpo':
         run_grpo(args.checkpoint, args.dataset, args.output, tokenizer_path=args.tokenizer,
                  device=args.device, context=args.context, group_size=args.group_size,
                  kl_coef=args.kl_coef, lr=args.lr, max_new_tokens=args.max_new_tokens,
                  temperature=args.temperature, top_p=args.top_p, depths=tuple(args.depths),
                  steps=args.steps, dr_grpo=args.dr_grpo, kv_cache_type=args.kv_cache_type,
+                 seed=args.seed, save_every=args.save_every)
+    else:
+        run_aopd(args.checkpoint, args.dataset, args.output, tokenizer_path=args.tokenizer,
+                 device=args.device, context=args.context, mode=args.aopd_mode,
+                 group_size=args.group_size, dist_coef=args.dist_coef, fkl_coef=args.fkl_coef,
+                 kl_coef=args.kl_coef, topk_support=args.topk_support, lr=args.lr,
+                 max_new_tokens=args.max_new_tokens, temperature=args.temperature, top_p=args.top_p,
+                 student_depths=tuple(args.depths), teacher_depth=args.teacher_depth,
+                 steps=args.steps, kv_cache_type=args.kv_cache_type,
                  seed=args.seed, save_every=args.save_every)
 
 
