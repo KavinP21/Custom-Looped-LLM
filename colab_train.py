@@ -108,8 +108,10 @@ def sync_outputs(output_dir, drive_dir):
                  'data_audit.json', 'campaign.json', 'quality_gate_failed.json',
                  'sft_plus_metrics.jsonl', 'sft_plus_summary.json',
                  'dpo_metrics.jsonl', 'dpo_summary.json', 'grpo_metrics.jsonl', 'grpo_summary.json',
-                 'aopd_metrics.jsonl', 'aopd_summary.json', 'vanilla_opd_metrics.jsonl',
-                 'vanilla_opd_summary.json', 'asymmetric_aopd_metrics.jsonl', 'asymmetric_aopd_summary.json'):
+                 'advantage_aopd_metrics.jsonl', 'advantage_aopd_summary.json',
+                 'vanilla_opd_metrics.jsonl', 'vanilla_opd_summary.json',
+                 'asymmetric_aopd_metrics.jsonl', 'asymmetric_aopd_summary.json',
+                 'rl_opd_metrics.jsonl', 'rl_opd_summary.json'):
         _atomic_copy(src_dir / name, dst_dir / name)
 
     for pat in ('*.baseline.json', '*.validation.json', '*.retention*.json'):
@@ -307,11 +309,13 @@ def cmd_aopd(args):
         run_aopd(
             args.checkpoint, args.dataset, args.output,
             tokenizer_path=args.tokenizer, device=args.device, context=args.context,
-            mode=args.aopd_mode, group_size=args.group_size, dist_coef=args.dist_coef,
-            fkl_coef=args.fkl_coef, kl_coef=args.kl_coef, topk_support=args.topk_support,
+            mode=args.aopd_mode, teacher_mode=args.teacher_mode, group_size=args.group_size,
+            dist_coef=args.dist_coef, fkl_coef=args.fkl_coef, kl_coef=args.kl_coef,
+            topk_support=args.topk_support, importance_cap=args.importance_cap,
             lr=args.lr, max_new_tokens=args.max_new_tokens, temperature=args.temperature,
             top_p=args.top_p, student_depths=tuple(args.depths), teacher_depth=args.teacher_depth,
-            steps=args.steps, kv_cache_type=args.kv_cache_type, seed=args.seed,
+            steps=args.steps, grad_accum_prompts=args.grad_accum_prompts,
+            budget_mode=args.budget_mode, kv_cache_type=args.kv_cache_type, seed=args.seed,
             save_every=args.save_every,
         )
     finally:
@@ -379,27 +383,31 @@ def main():
             p.add_argument('--batch-size', type=int, default=8)
             p.add_argument('--max-steps', type=int)
         elif name == 'grpo':
-            p.add_argument('--group-size', type=int, default=8)
-            p.add_argument('--kl-coef', type=float, default=0.04)
+            p.add_argument('--group-size', type=int, default=4)
+            p.add_argument('--kl-coef', type=float, default=0.0)
             p.add_argument('--max-new-tokens', type=int, default=384)
-            p.add_argument('--temperature', type=float, default=0.7)
-            p.add_argument('--top-p', type=float, default=0.95)
-            p.add_argument('--steps', type=int, default=200)
+            p.add_argument('--temperature', type=float, default=1.0)
+            p.add_argument('--top-p', type=float, default=1.0)
+            p.add_argument('--steps', type=int, default=100)
             p.add_argument('--dr-grpo', action='store_true')
             p.add_argument('--kv-cache-type', choices=('bf16', 'int8'), default='bf16')
         else:
-            p.add_argument('--aopd-mode', choices=('vanilla_opd', 'asymmetric_aopd', 'aopd'), default='aopd')
+            p.add_argument('--aopd-mode', choices=('vanilla_opd', 'asymmetric_aopd', 'advantage_aopd', 'rl_opd'), default='advantage_aopd')
+            p.add_argument('--teacher-mode', choices=('current', 'frozen'), default='current')
             p.add_argument('--group-size', type=int, default=4)
             p.add_argument('--dist-coef', type=float, default=0.5)
-            p.add_argument('--fkl-coef', type=float, default=0.5)
-            p.add_argument('--kl-coef', type=float, default=0.02)
-            p.add_argument('--topk-support', type=int, default=64)
+            p.add_argument('--fkl-coef', type=float, default=1.0)
+            p.add_argument('--kl-coef', type=float, default=0.0)
+            p.add_argument('--topk-support', type=int, default=32)
+            p.add_argument('--importance-cap', type=float, default=4.0)
             p.add_argument('--teacher-depth', type=int, default=8)
             p.add_argument('--max-new-tokens', type=int, default=384)
-            p.add_argument('--temperature', type=float, default=0.7)
-            p.add_argument('--top-p', type=float, default=0.95)
-            p.add_argument('--steps', type=int, default=150)
-            p.add_argument('--kv-cache-type', choices=('bf16', 'int8'), default='int8')
+            p.add_argument('--temperature', type=float, default=1.0)
+            p.add_argument('--top-p', type=float, default=1.0)
+            p.add_argument('--steps', type=int, default=100)
+            p.add_argument('--grad-accum-prompts', type=int, default=4)
+            p.add_argument('--budget-mode', choices=('updates', 'groups'), default='updates')
+            p.add_argument('--kv-cache-type', choices=('bf16', 'int8'), default='bf16')
 
     args = parser.parse_args()
     handlers = {

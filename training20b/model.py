@@ -296,29 +296,84 @@ class TrainingModel(RecurrentDepthLM):
         group_kvs = None
         hiddens = {}
         states_out = {}
-        for iteration in range(max_depth):
+        iteration = 0
+        while iteration < max_depth:
             if iteration < no_grad:
                 with torch.no_grad():
                     if plain_core:
                         state = self._core_callable(state, h, cos, sin)
                     else:
                         state, group_kvs = self._core_step_enhanced(iteration, state, h, cos, sin, group_kvs)
-            elif plain_core and self.training and self.checkpoint_mode == 'core':
+                d = iteration + 1
+                if d in depth_set:
+                    hiddens[d] = self._run_coda(state, cos, sin)
+                    if return_states:
+                        states_out[d] = state
+                iteration += 1
+                continue
+
+            if plain_core and self.training and self.checkpoint_mode == 'core':
                 state = checkpoint(self._core_callable, state, h, cos, sin, use_reentrant=False)
+                d = iteration + 1
+                if d in depth_set:
+                    hiddens[d] = self._run_coda(state, cos, sin)
+                    if return_states:
+                        states_out[d] = state
+                iteration += 1
             elif plain_core:
                 state = self._core_callable(state, h, cos, sin)
+                d = iteration + 1
+                if d in depth_set:
+                    hiddens[d] = self._run_coda(state, cos, sin)
+                    if return_states:
+                        states_out[d] = state
+                iteration += 1
             elif self.kv_share_interval == 1 and self.training and self.checkpoint_mode == 'core':
                 state = checkpoint(
                     lambda s, emb, c, si, _it=iteration: self._core_step_enhanced(_it, s, emb, c, si, None)[0],
                     state, h, cos, sin, use_reentrant=False,
                 )
+                d = iteration + 1
+                if d in depth_set:
+                    hiddens[d] = self._run_coda(state, cos, sin)
+                    if return_states:
+                        states_out[d] = state
+                iteration += 1
+            elif (self.kv_share_interval > 1 and self.training and self.checkpoint_mode == 'core'
+                  and (iteration % self.kv_share_interval) == 0):
+                # Checkpoint the entire KV-sharing group (owner + followers) as one pure function.
+                group_end = min(max_depth, iteration + self.kv_share_interval)
+                has_mid_output = any(mid in depth_set for mid in range(iteration + 1, group_end))
+                if not has_mid_output:
+                    def _run_kv_group(s, emb, c, si, _start=iteration, _end=group_end):
+                        g_kvs = None
+                        for it in range(_start, _end):
+                            s, g_kvs = self._core_step_enhanced(it, s, emb, c, si, g_kvs)
+                        return s
+
+                    state = checkpoint(_run_kv_group, state, h, cos, sin, use_reentrant=False)
+                    group_kvs = None
+                    if group_end in depth_set:
+                        hiddens[group_end] = self._run_coda(state, cos, sin)
+                        if return_states:
+                            states_out[group_end] = state
+                    iteration = group_end
+                else:
+                    state, group_kvs = self._core_step_enhanced(iteration, state, h, cos, sin, group_kvs)
+                    d = iteration + 1
+                    if d in depth_set:
+                        hiddens[d] = self._run_coda(state, cos, sin)
+                        if return_states:
+                            states_out[d] = state
+                    iteration += 1
             else:
                 state, group_kvs = self._core_step_enhanced(iteration, state, h, cos, sin, group_kvs)
-            d = iteration + 1
-            if d in depth_set:
-                hiddens[d] = self._run_coda(state, cos, sin)
-                if return_states:
-                    states_out[d] = state
+                d = iteration + 1
+                if d in depth_set:
+                    hiddens[d] = self._run_coda(state, cos, sin)
+                    if return_states:
+                        states_out[d] = state
+                iteration += 1
         return (hiddens, states_out) if return_states else hiddens
 
     def hidden(self, ids, *, depth, initial_state=None):

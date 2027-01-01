@@ -23,7 +23,7 @@ class _StagedCacheProxy:
 
     def append(self, key, k, v):
         self.staged[key] = (k, v)
-        previous = self._cache.entries.get(key)
+        previous = self._cache.get_kv(key, dtype=k.dtype) if hasattr(self._cache, 'get_kv') else self._cache.entries.get(key)
         if previous is None:
             return k, v
         return torch.cat((previous[0], k), dim=-2), torch.cat((previous[1], v), dim=-2)
@@ -216,7 +216,11 @@ class Generator:
             if r_rem % interval != 0:
                 continue
             for i in range(len(model.core)):
-                k_src, v_src = cache.entries[('core', src_r, i)]
+                k_src, v_src = (
+                    cache.get_kv(('core', src_r, i), dtype=state.dtype)
+                    if hasattr(cache, 'get_kv')
+                    else cache.entries[('core', src_r, i)]
+                )
                 cache.append(('core', r_rem, i), k_src[..., -length:, :], v_src[..., -length:, :])
         cache.position += length
         return final_logits, exit_idx + 1

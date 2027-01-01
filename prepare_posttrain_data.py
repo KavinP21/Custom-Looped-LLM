@@ -26,11 +26,15 @@ def _normalize_words(text: str) -> list[str]:
 
 
 class Decontaminator:
-    """Exact word-level N-gram decontamination index against held-out test suites."""
+    """Exact word-level N-gram + full-prompt + embedded short-prompt decontamination index."""
 
     def __init__(self, n: int = 13):
         self.n = int(n)
         self.ngrams: set[bytes] = set()
+        self.full_hashes: set[bytes] = set()
+        # Store normalized word strings for short held-out prompts (< n words) so embedded
+        # occurrences like "Problem: <short math prompt>" are also caught.
+        self.short_prompts: set[str] = set()
         self.indexed_suites: dict[str, int] = {}
 
     def _hashes(self, text: str):
@@ -42,9 +46,26 @@ class Decontaminator:
             gram = ' '.join(words[i:i + n]).encode('utf-8')
             yield hashlib.blake2b(gram, digest_size=8).digest()
 
+    @staticmethod
+    def _full_hash(text: str) -> bytes | None:
+        words = _normalize_words(text)
+        if not words:
+            return None
+        return hashlib.blake2b(' '.join(words).encode('utf-8'), digest_size=12).digest()
+
     def add_text(self, text: str) -> None:
-        for h in self._hashes(text):
-            self.ngrams.add(h)
+        words = _normalize_words(text)
+        if not words:
+            return
+        joined = ' '.join(words)
+        self.full_hashes.add(hashlib.blake2b(joined.encode('utf-8'), digest_size=12).digest())
+        if len(words) < self.n:
+            if len(words) >= 2:
+                self.short_prompts.add(joined)
+        else:
+            for i in range(len(words) - self.n + 1):
+                gram = ' '.join(words[i:i + self.n]).encode('utf-8')
+                self.ngrams.add(hashlib.blake2b(gram, digest_size=8).digest())
 
     def add_suite(self, name: str, texts) -> int:
         count = 0
@@ -56,33 +77,53 @@ class Decontaminator:
         return count
 
     def is_contaminated(self, *texts: str) -> bool:
-        if not self.ngrams:
+        if not self.ngrams and not self.full_hashes and not self.short_prompts:
             return False
         for text in texts:
-            for h in self._hashes(text):
-                if h in self.ngrams:
-                    return True
+            words = _normalize_words(text)
+            if not words:
+                continue
+            joined = ' '.join(words)
+            if hashlib.blake2b(joined.encode('utf-8'), digest_size=12).digest() in self.full_hashes:
+                return True
+            if self.short_prompts:
+                padded = f' {joined} '
+                for sp in self.short_prompts:
+                    if f' {sp} ' in padded:
+                        return True
+            if len(words) >= self.n:
+                for i in range(len(words) - self.n + 1):
+                    gram = ' '.join(words[i:i + self.n]).encode('utf-8')
+                    if hashlib.blake2b(gram, digest_size=8).digest() in self.ngrams:
+                        return True
         return False
 
 
-def build_decontaminator(load_dataset_fn, *, skip_hf: bool = False) -> Decontaminator:
+def build_decontaminator(load_dataset_fn, *, skip_hf: bool = False, strict: bool = False) -> Decontaminator:
     decontam = Decontaminator(n=13)
     if skip_hf:
         return decontam
 
     specs = [
-        ('gsm8k_test', ('openai/gsm8k', 'main'), 'test', lambda r: r.get('question', '')),
-        ('humaneval_test', ('openai/openai_humaneval',), 'test', lambda r: r.get('prompt', '')),
-        ('mbpp_test', ('google-research-datasets/mbpp', 'sanitized'), 'test', lambda r: r.get('prompt', '')),
-        ('ifeval', ('google/IFEval',), 'train', lambda r: r.get('prompt', '')),
-        ('math500', ('HuggingFaceH4/MATH-500',), 'test', lambda r: r.get('problem', '')),
+        ('gsm8k_test', ('openai/gsm8k', 'main'), 'test', lambda r: r.get('question', ''), 1319),
+        ('humaneval_test', ('openai/openai_humaneval',), 'test', lambda r: r.get('prompt', ''), 164),
+        ('mbpp_test', ('google-research-datasets/mbpp', 'sanitized'), 'test', lambda r: r.get('prompt', ''), 257),
+        ('mbpp_full_test', ('google-research-datasets/mbpp', 'full'), 'test', lambda r: r.get('text', '') or r.get('prompt', ''), 500),
+        ('ifeval', ('google/IFEval',), 'train', lambda r: r.get('prompt', ''), 541),
+        ('math500', ('HuggingFaceH4/MATH-500',), 'test', lambda r: r.get('problem', ''), 500),
     ]
-    for name, ds_args, split, getter in specs:
+    for name, ds_args, split, getter, min_expected in specs:
         try:
             ds = load_dataset_fn(*ds_args, split=split)
             n = decontam.add_suite(name, (getter(row) for row in ds))
+            if strict and n < min_expected:
+                raise RuntimeError(
+                    f'Held-out decontamination suite {name} returned {n} rows (< expected {min_expected})'
+                )
             print(f"[decontam] Indexed {n} held-out prompts from {name}", flush=True)
         except Exception as exc:
+            if strict:
+                raise RuntimeError(f'Fail-closed decontamination failed loading {name}: {exc}') from exc
             print(f"[decontam] Warning: could not index {name} ({exc}); continuing.", flush=True)
     return decontam
 

@@ -40,6 +40,14 @@ class StaticKVCache(KVCache):
         return sum(k.numel() * k.element_size() + v.numel() * v.element_size()
                    for k, v in self.buffers.values())
 
+    def get_kv(self, key, dtype=None):
+        entry = self.entries.get(key)
+        if entry is None:
+            return None
+        if dtype is None or entry[0].dtype == dtype:
+            return entry
+        return entry[0].to(dtype), entry[1].to(dtype)
+
     def clear(self):
         super().clear()
         self.buffers.clear()
@@ -95,11 +103,22 @@ class QuantizedStaticKVCache(KVCache):
         self._lengths[key] = end
         k_out = bk[..., :end, :].to(k.dtype) * bks[..., :end, :].to(k.dtype)
         v_out = bv[..., :end, :].to(v.dtype) * bvs[..., :end, :].to(v.dtype)
-        self.entries[key] = (k_out, v_out)
         return k_out, v_out
 
     def memory_bytes(self):
         return sum(t.numel() * t.element_size() for group in self.buffers.values() for t in group)
+
+    def get_kv(self, key, dtype=None):
+        if key not in self.buffers:
+            return None
+        end = self._lengths.get(key, 0)
+        if end <= 0:
+            return None
+        bk, bv, bks, bvs = self.buffers[key]
+        out_dtype = dtype or torch.bfloat16
+        k_out = bk[..., :end, :].to(out_dtype) * bks[..., :end, :].to(out_dtype)
+        v_out = bv[..., :end, :].to(out_dtype) * bvs[..., :end, :].to(out_dtype)
+        return k_out, v_out
 
     def clear(self):
         super().clear()
