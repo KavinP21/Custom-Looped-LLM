@@ -1,6 +1,6 @@
 # Recurrent-Depth 850M (`850M-Looped`)
 
-An 850M-parameter Huginn-style looped-depth language model (`2 prelude + 4 weight-shared core × R + 2 coda` layers) pre-trained through **21.85B tokens** (`2K → 8K` YaRN context) and post-trained with **multi-depth SFT+, RPO-DPO, and verifiable Dr. GRPO** on a single NVIDIA H100.
+An 850M-parameter Huginn-style looped-depth language model (`2 prelude + 4 weight-shared core × R + 2 coda` layers) pre-trained through **21.85B tokens** (`2K → 8K` YaRN context) and post-trained with **multi-depth SFT+, RPO-DPO, and verifiable Dr. GRPO** on a NVIDIA H100.
 
 **Final weights:** [`huggingface.co/kavin251/850M-Looped`](https://huggingface.co/kavin251/850M-Looped) (`grpo_final.pt`, compact BF16, ~1.7 GB)
 
