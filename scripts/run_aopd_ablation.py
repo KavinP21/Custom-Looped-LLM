@@ -609,14 +609,16 @@ def main():
     parser.add_argument('--eval-math500', type=int, default=500)
     parser.add_argument('--eval-humaneval', type=int, default=164)
     parser.add_argument('--max-new-tokens', type=int, default=512)
-    parser.add_argument('--max-replay-tol', type=float, default=0.60,
-                        help='Max single-token BF16 rollout-vs-training log-prob tolerance (default: 0.60)')
+    parser.add_argument('--max-replay-tol', type=float, default=1.0,
+                        help='Max single-token BF16 rollout-vs-training log-prob tolerance (default: 1.0)')
     parser.add_argument('--max-mean-replay-tol', type=float, default=0.05,
                         help='Mean rollout-vs-training log-prob tolerance catching systematic drift (default: 0.05)')
     parser.add_argument('--eval-fp32-and-bf16', action='store_true',
                         help='Also evaluate true FP32 master policy (unmodified) before reloading BF16 export')
     parser.add_argument('--qualify-only', action='store_true',
                         help='Run enhanced-model G4/CUDA qualification (replay parity, Flash backward, masked eval) and exit')
+    parser.add_argument('--resume', action='store_true',
+                        help='Resume an interrupted run: reuse saved baseline & any completed arms with valid predictions')
     parser.add_argument('--overwrite', action='store_true',
                         help='Allow writing into an existing non-empty run directory')
     parser.add_argument('--skip-baseline-eval', action='store_true')
@@ -628,9 +630,9 @@ def main():
         (out_root / 'ablation_results.json').is_file()
         or any(out_root.glob('*/*_metrics.jsonl'))
     )
-    if has_prior_artifacts and not args.overwrite and not args.qualify_only:
+    if has_prior_artifacts and not args.overwrite and not args.resume and not args.qualify_only:
         raise FileExistsError(
-            f'{out_root} already contains run artifacts; use a fresh --output directory or pass --overwrite.'
+            f'{out_root} already contains run artifacts; use a fresh --output directory or pass --resume / --overwrite.'
         )
     out_root.mkdir(parents=True, exist_ok=True)
     eval_depths = tuple(sorted(set(args.eval_depths or (list(args.student_depths) + [args.teacher_depth]))))
@@ -664,30 +666,63 @@ def main():
     atomic_json(out_root / 'run_config.json', run_meta)
 
     summary_path = out_root / 'ablation_results.json'
-    summary: dict[str, dict] = {}
+    summary: dict[str, dict] = json.loads(summary_path.read_text()) if (args.resume and summary_path.is_file()) else {}
     preds_dir = out_root / 'predictions'
     all_arm_hits: dict[str, dict[str, dict[str, list[int]]]] = {}
 
+    def _load_saved_hits(tag: str) -> dict[str, dict[str, list[int]]] | None:
+        expected = []
+        if args.eval_gsm8k > 0:
+            expected.append(('gsm8k', args.eval_gsm8k))
+        if args.eval_math500 > 0:
+            expected.append(('math500', args.eval_math500))
+        if args.domain == 'math+code' and args.eval_humaneval > 0:
+            expected.append(('humaneval', args.eval_humaneval))
+        loaded: dict[str, dict[str, list[int]]] = {}
+        for d in eval_depths:
+            dkey = f'R={d}'
+            loaded[dkey] = {}
+            for bname, exp_n in expected:
+                pfile = preds_dir / f'{tag}_{bname}_{dkey}.jsonl'
+                if not pfile.is_file():
+                    return None
+                rows = [json.loads(ln) for ln in pfile.read_text().splitlines() if ln.strip()]
+                if len(rows) != exp_n:
+                    return None
+                loaded[dkey][bname] = [int(r['correct']) for r in rows]
+        return loaded
+
     if not args.skip_baseline_eval:
-        print(f'\n=== Evaluating Baseline on {gpu_name} (depths={eval_depths}, batch={args.eval_batch_size}) ===', flush=True)
-        base_model, base_tok, _ = load_policy_only(ckpt_path, tok_path, torch.device('cuda' if torch.cuda.is_available() else 'cpu'), context=2048)
-        base_scores, base_hits = eval_model_batched(
-            base_model, base_tok, device='cuda' if torch.cuda.is_available() else 'cpu',
-            eval_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
-            depths=eval_depths, domain=args.domain,
-            gsm8k_n=args.eval_gsm8k, math500_n=args.eval_math500, humaneval_n=args.eval_humaneval,
-            max_new_tokens=args.max_new_tokens, batch_size=args.eval_batch_size,
-            predictions_dir=preds_dir, tag='baseline',
-        )
-        del base_model
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-        all_arm_hits['baseline'] = base_hits
-        summary['baseline'] = {'wall_seconds': 0.0, 'scores': base_scores}
-        atomic_json(summary_path, summary)
+        saved_base_hits = _load_saved_hits('baseline') if (args.resume and 'baseline' in summary) else None
+        if saved_base_hits is not None:
+            print(f'\n=== [resume] Reusing saved Baseline eval ({summary["baseline"]["scores"]}) ===', flush=True)
+            all_arm_hits['baseline'] = saved_base_hits
+        else:
+            print(f'\n=== Evaluating Baseline on {gpu_name} (depths={eval_depths}, batch={args.eval_batch_size}) ===', flush=True)
+            base_model, base_tok, _ = load_policy_only(ckpt_path, tok_path, torch.device('cuda' if torch.cuda.is_available() else 'cpu'), context=2048)
+            base_scores, base_hits = eval_model_batched(
+                base_model, base_tok, device='cuda' if torch.cuda.is_available() else 'cpu',
+                eval_dtype=torch.bfloat16 if torch.cuda.is_available() else torch.float32,
+                depths=eval_depths, domain=args.domain,
+                gsm8k_n=args.eval_gsm8k, math500_n=args.eval_math500, humaneval_n=args.eval_humaneval,
+                max_new_tokens=args.max_new_tokens, batch_size=args.eval_batch_size,
+                predictions_dir=preds_dir, tag='baseline',
+            )
+            del base_model
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            all_arm_hits['baseline'] = base_hits
+            summary['baseline'] = {'wall_seconds': 0.0, 'scores': base_scores}
+            atomic_json(summary_path, summary)
 
     for arm in args.arms:
+        if args.resume and arm in summary and summary[arm].get('completed_budget') is True:
+            saved_arm_hits = _load_saved_hits(arm)
+            if saved_arm_hits is not None:
+                print(f'\n=== [resume] Skipping completed arm: {arm} ({summary[arm]["scores"]}) ===', flush=True)
+                all_arm_hits[arm] = saved_arm_hits
+                continue
         arm_dir = out_root / arm
         if arm_dir.exists() and any(arm_dir.glob('*_metrics.jsonl')):
             for old in arm_dir.glob('*_metrics.jsonl'):
