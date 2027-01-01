@@ -14,6 +14,7 @@ from training20b.posttrain import (
     _build_privileged_teacher_messages,
     _deterministic_state,
     _parse_math_number,
+    _sample_multi_prompt_batch,
     _sample_rollout_batch,
     _supervised_hidden,
     _verify_code,
@@ -400,3 +401,181 @@ def test_ablation_script_import_mcnemar_mbpp_and_dropout_guard():
     )
     # Since T == S, w_sample == 1.0 and T_clip == S, so loss = -(1.0 * log S(2) - sum S(v) log S(v)) ~= 35.0 - log(2)
     assert float(loss.item()) > 30.0, f'Expected ~34.3 without 1e-12 floor distortion, got {loss.item()}'
+
+
+def test_multi_prompt_heterogeneous_rollout_exact_replay_parity():
+    """Verify multi-prompt left-padded batched rollouts (different prompt lengths + active compaction)
+    match B=1 training replay log-probabilities bit-accurately (<1e-4) for every prompt & rollout.
+    """
+    class DummyTok:
+        def decode(self, toks, skip_special_tokens=True):
+            return ' '.join(map(str, toks))
+
+    m = _tiny_model(kv_share_interval=2, lora_rank=4, max_loops=4)
+    m.eval()
+    prompts = [[3, 7, 11, 15], [4, 8, 12, 16, 20, 24, 28, 32, 36], [5, 9, 13, 17, 21, 25]]
+    r_seeds = [[101, 102], [201, 202], [301, 302]]
+    t_seeds = [[501, 502], [601, 602], [701, 702]]
+
+    grouped = _sample_multi_prompt_batch(
+        m, DummyTok(), prompts, 2, 4, 10, 1.0, 1.0, r_seeds, torch.device('cpu'),
+        aligned_tail_seeds_per_prompt=t_seeds, sync_every=2,
+    )
+    assert len(grouped) == 3
+    for prompt_ids, p_out, p_tseeds in zip(prompts, grouped, t_seeds):
+        assert len(p_out) == 2
+        for (gen_ids, r_seed, _, old_lps), t_seed in zip(p_out, p_tseeds):
+            assert len(gen_ids) == len(old_lps)
+            if not gen_ids:
+                continue
+            full = prompt_ids + gen_ids
+            lbl = [-100] * len(prompt_ids) + gen_ids
+            s_state = _deterministic_state(
+                m, len(full), m.config.d_model, torch.device('cpu'), torch.float32,
+                r_seed, aligned_tail_len=len(gen_ids) + 1, tail_seed=t_seed,
+            )
+            h_sup, y_sup = _supervised_hidden(m, torch.tensor([full]), torch.tensor([lbl]), depth=4, initial_state=s_state)
+            logits = F.linear(h_sup, m.lm_head.weight).float()
+            replay_lps = F.log_softmax(logits, dim=-1).gather(-1, y_sup.unsqueeze(-1)).squeeze(-1)
+            max_diff = (replay_lps - torch.tensor(old_lps)).abs().max().item()
+            assert max_diff < 1e-4, f'Multi-prompt heterogeneous rollout replay mismatch: {max_diff}'
+
+
+def test_multi_prompt_eos_compaction_and_replay_parity():
+    """Force real mid-batch EOS compaction (including shrinking to 1 active row) and verify exact replay parity."""
+    from training20b.cache import BatchedStaticKVCache
+
+    class DummyTok:
+        def decode(self, toks, skip_special_tokens=True):
+            return ' '.join(map(str, toks))
+
+    m = _tiny_model(kv_share_interval=2, lora_rank=4, max_loops=4)
+    # Boost EOS token (id=2) logit scale slightly so rows finish at staggered steps (1..10) and trigger compact().
+    with torch.no_grad():
+        m.lm_head.weight[2].mul_(4.0)
+    m.eval()
+
+    compact_calls = []
+    orig_compact = BatchedStaticKVCache.compact
+
+    def _spy_compact(self, keep_indices):
+        compact_calls.append((self.batch_size, int(keep_indices.numel())))
+        return orig_compact(self, keep_indices)
+
+    BatchedStaticKVCache.compact = _spy_compact
+    try:
+        prompts = [[3, 7, 11], [4, 8, 12, 16, 20, 24, 28], [5, 9, 13, 17, 21], [6, 10, 14, 18]]
+        r_seeds = [[11, 12], [21, 22], [31, 32], [41, 42]]
+        t_seeds = [[111, 112], [121, 122], [131, 132], [141, 142]]
+        grouped = _sample_multi_prompt_batch(
+            m, DummyTok(), prompts, 2, 4, 14, 1.0, 1.0, r_seeds, torch.device('cpu'),
+            aligned_tail_seeds_per_prompt=t_seeds, sync_every=2,
+        )
+    finally:
+        BatchedStaticKVCache.compact = orig_compact
+
+    lens = [len(gen_ids) for p_out in grouped for gen_ids, _, _, _ in p_out]
+    assert min(lens) < max(lens), f'Expected staggered EOS lengths to test compaction, got {lens}'
+    assert len(compact_calls) >= 1, f'Expected BatchedStaticKVCache.compact() to fire, lengths={lens}'
+
+    for prompt_ids, p_out, p_tseeds in zip(prompts, grouped, t_seeds):
+        for (gen_ids, r_seed, _, old_lps), t_seed in zip(p_out, p_tseeds):
+            assert len(gen_ids) == len(old_lps) and len(gen_ids) > 0
+            full = prompt_ids + gen_ids
+            lbl = [-100] * len(prompt_ids) + gen_ids
+            s_state = _deterministic_state(
+                m, len(full), m.config.d_model, torch.device('cpu'), torch.float32,
+                r_seed, aligned_tail_len=len(gen_ids) + 1, tail_seed=t_seed,
+            )
+            h_sup, y_sup = _supervised_hidden(m, torch.tensor([full]), torch.tensor([lbl]), depth=4, initial_state=s_state)
+            logits = F.linear(h_sup, m.lm_head.weight).float()
+            replay_lps = F.log_softmax(logits, dim=-1).gather(-1, y_sup.unsqueeze(-1)).squeeze(-1)
+            max_diff = (replay_lps - torch.tensor(old_lps)).abs().max().item()
+            assert max_diff < 1e-4, f'Compacted EOS rollout replay mismatch: {max_diff}'
+
+
+def test_multi_prompt_grpo_and_aopd_strict_on_policy_end_to_end():
+    """Verify run_grpo and run_aopd never produce stale off-policy rollouts even when
+    rollout_batch_prompts > grad_accum_prompts and flat-reward skips occur mid-accumulation.
+    """
+    import json
+    import tempfile
+    from pathlib import Path
+    from unittest import mock
+    import training20b.posttrain as pt
+
+    class DummyTok:
+        def encode(self, text, add_special_tokens=False):
+            return [3 + (ord(ch) % 24) for ch in text[:12]] or [3, 4]
+
+        def decode(self, toks, skip_special_tokens=True):
+            return ' '.join(map(str, toks))
+
+    def fake_encode_chat(messages, tokenizer, generation=False):
+        ids = [1]
+        for msg in messages:
+            ids.extend(tokenizer.encode(msg['content']))
+        if generation:
+            ids.append(5)
+        return ids, [-100] * len(ids)
+
+    base_model = _tiny_model(kv_share_interval=2, lora_rank=4, max_loops=4)
+    meta = {'tokens_seen': 1000, 'supported_context': 128, 'rope_presets': {'128': 1}, 'tokenizer_sha256': 'dummy'}
+
+    def fake_load_policy_only(*args, **kwargs):
+        return copy.deepcopy(base_model), DummyTok(), dict(meta)
+
+    # Alternate flat-reward (skip) and informative-reward groups to exercise partial accumulation windows.
+    score_calls = {'n': 0}
+
+    def fake_score_rollout(text, row):
+        idx = score_calls['n']
+        score_calls['n'] += 1
+        group_id = idx // 2
+        slot_id = idx % 2
+        # Every 3rd group is flat (0, 0), others are informative (1, 0)
+        return 0.0 if (group_id % 3 == 0) else (1.0 if slot_id == 0 else 0.0)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        ds_path = tmp_path / 'prompts.jsonl'
+        rows = [
+            {'prompt': f'Problem {i} ' + ('x' * (i % 5)), 'answer': str(i), 'teacher_response': f'Ref {i}'}
+            for i in range(12)
+        ]
+        ds_path.write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+
+        with mock.patch.object(pt, 'load_policy_only', side_effect=fake_load_policy_only), \
+             mock.patch.object(pt, 'encode_chat', side_effect=fake_encode_chat), \
+             mock.patch.object(pt, 'score_rollout', side_effect=fake_score_rollout):
+            # 1) Dr. GRPO with rollout_batch_prompts=3 > grad_accum_prompts=2 and tight replay tol 1e-3
+            grpo_dir = tmp_path / 'grpo'
+            pt.run_grpo(
+                'dummy.pt', ds_path, grpo_dir,
+                device='cpu', context=128, group_size=2, depths=(4,),
+                steps=2, grad_accum_prompts=2, rollout_batch_prompts=3,
+                max_new_tokens=6, strict_on_policy=True, max_replay_tol=1e-3,
+                save_every=0, seed=7,
+            )
+            g_sum = json.loads((grpo_dir / 'grpo_summary.json').read_text())
+            assert g_sum['optimizer_updates'] == 2 and g_sum['completed_budget'] is True
+            assert g_sum['skipped_groups'] >= 1
+
+            # 2) Advantage-AOPD (sparse) + Asymmetric-AOPD (dense) with rollout_batch_prompts=3 > grad_accum_prompts=2
+            for mode in ('advantage_aopd', 'asymmetric_aopd'):
+                score_calls['n'] = 0
+                arm_dir = tmp_path / mode
+                pt.run_aopd(
+                    'dummy.pt', ds_path, arm_dir,
+                    device='cpu', context=128, mode=mode, teacher_mode='current',
+                    group_size=2, student_depths=(4,), teacher_depth=4,
+                    steps=2, grad_accum_prompts=2, rollout_batch_prompts=3,
+                    max_new_tokens=6, strict_on_policy=True, max_replay_tol=1e-3,
+                    save_every=0, seed=11,
+                )
+                a_sum = json.loads((arm_dir / f'{mode}_summary.json').read_text())
+                assert a_sum['optimizer_updates'] == 2 and a_sum['completed_budget'] is True
+                m_rows = [json.loads(l) for l in (arm_dir / f'{mode}_metrics.jsonl').read_text().splitlines() if l.strip()]
+                active = [r for r in m_rows if not r.get('skipped')]
+                assert len(active) == 2
+                assert max(r['max_replay_diff'] for r in active) < 1e-4

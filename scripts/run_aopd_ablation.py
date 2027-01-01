@@ -43,6 +43,8 @@ from training20b.model import attention_context
 from training20b.posttrain import (
     _extract_boxed,
     _parse_math_number,
+    _resolve_checkpoint_mode,
+    _sample_multi_prompt_batch,
     _sample_rollout_batch,
     _supervised_hidden,
     _verify_code,
@@ -447,8 +449,20 @@ def _exact_mcnemar_p(base_hits: list[int], arm_hits: list[int]) -> float:
     return min(1.0, 2.0 * tail)
 
 
-def qualify_gpu_runtime(ckpt_path: Path, tok_path: Path, *, depth: int = 8, max_replay_tol: float = 0.15) -> dict:
-    """Qualify actual enhanced 850M-Looped checkpoint on Colab G4 (SM 12.0) / A100 / H100."""
+def qualify_gpu_runtime(
+    ckpt_path: Path,
+    tok_path: Path,
+    *,
+    depth: int = 8,
+    checkpoint_mode: str = 'auto',
+    max_replay_tol: float = 0.15,
+) -> dict:
+    """Qualify actual enhanced 850M-Looped checkpoint on Colab A100 / G4 / H100.
+
+    Tests heterogeneous-length multi-prompt batched rollout generation against B=1
+    Flash SDPA training replay, verifies finite gradients under the active checkpoint_mode,
+    and exercises masked batched evaluation.
+    """
     from training20b.posttrain import _assert_zero_dropout, _deterministic_state
 
     dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -462,45 +476,55 @@ def qualify_gpu_runtime(ckpt_path: Path, tok_path: Path, *, depth: int = 8, max_
 
     policy, tok, _ = load_policy_only(ckpt_path, tok_path, dev, context=2048)
     _assert_zero_dropout(policy)
+    eff_ckpt_mode = _resolve_checkpoint_mode(checkpoint_mode, dev, 2048)
+    policy.configure_runtime(eff_ckpt_mode, False)
     policy.eval()
-    prompt_ids, _ = encode_chat([{'role': 'user', 'content': 'What is 17 * 23?'}], tok, generation=True)
-    with attention_context(dev), (torch.autocast('cuda', dtype=torch.bfloat16) if dev.type == 'cuda' else torch.no_grad()):
-        roll = _sample_rollout_batch(
-            policy, tok, prompt_ids, 2, depth, 16, 1.0, 1.0, [42, 43], dev,
-            kv_cache_type='bf16', return_logprobs=True,
+
+    # Heterogeneous prompt lengths explicitly exercise left-padding masks + multi-prompt batching.
+    p1, _ = encode_chat([{'role': 'user', 'content': 'What is 17 * 23?'}], tok, generation=True)
+    p2, _ = encode_chat([{'role': 'user', 'content': 'Solve 3x + 7 = 28 step by step and put your final answer in \\boxed{}.'}], tok, generation=True)
+    r_seeds = [[42, 43], [142, 143]]
+    t_seeds = [[542, 543], [642, 643]]
+    with (torch.autocast('cuda', dtype=torch.bfloat16) if dev.type == 'cuda' else torch.no_grad()):
+        grouped = _sample_multi_prompt_batch(
+            policy, tok, [p1, p2], 2, depth, 16, 1.0, 1.0, r_seeds, dev,
+            aligned_tail_seeds_per_prompt=t_seeds,
         )
+
     policy.train()
     max_replay = 0.0
     grad_finite = True
-    for gen_ids, r_seed, _, old_lps in roll:
-        if not gen_ids:
-            continue
-        full = prompt_ids + gen_ids
-        lbl = [-100] * len(prompt_ids) + gen_ids
-        s_state = _deterministic_state(
-            policy, len(full), policy.config.d_model, dev, policy.embedding.weight.dtype, r_seed,
-        )
-        with attention_context(dev):
-            with (torch.autocast('cuda', dtype=torch.bfloat16) if dev.type == 'cuda' else torch.enable_grad()):
-                h_sup, y_sup = _supervised_hidden(policy, torch.tensor([full], device=dev), torch.tensor([lbl], device=dev), depth=depth, initial_state=s_state)
-                logits = torch.nn.functional.linear(h_sup, policy.lm_head.weight).float()
-                lp = torch.nn.functional.log_softmax(logits, dim=-1).gather(-1, y_sup.unsqueeze(-1)).squeeze(-1)
-                loss = -lp.mean()
-            loss.backward()
-        if not math.isfinite(float(loss.detach().item())):
-            grad_finite = False
-        for p in policy.parameters():
-            if p.grad is not None and not torch.isfinite(p.grad).all():
+    for prompt_ids, p_out, p_tseeds in zip([p1, p2], grouped, t_seeds):
+        for (gen_ids, r_seed, _, old_lps), t_seed in zip(p_out, p_tseeds):
+            if not gen_ids:
+                continue
+            full = prompt_ids + gen_ids
+            lbl = [-100] * len(prompt_ids) + gen_ids
+            s_state = _deterministic_state(
+                policy, len(full), policy.config.d_model, dev, policy.embedding.weight.dtype, r_seed,
+                aligned_tail_len=len(gen_ids) + 1, tail_seed=t_seed,
+            )
+            with attention_context(dev):
+                with (torch.autocast('cuda', dtype=torch.bfloat16) if dev.type == 'cuda' else torch.enable_grad()):
+                    h_sup, y_sup = _supervised_hidden(policy, torch.tensor([full], device=dev), torch.tensor([lbl], device=dev), depth=depth, initial_state=s_state)
+                    logits = torch.nn.functional.linear(h_sup, policy.lm_head.weight).float()
+                    lp = torch.nn.functional.log_softmax(logits, dim=-1).gather(-1, y_sup.unsqueeze(-1)).squeeze(-1)
+                    loss = -lp.mean()
+                loss.backward()
+            if not math.isfinite(float(loss.detach().item())):
                 grad_finite = False
-                break
-        diff = float((lp.detach() - torch.tensor(old_lps, device=dev)).abs().max().item())
-        max_replay = max(max_replay, diff)
-        policy.zero_grad(set_to_none=True)
+            for p in policy.parameters():
+                if p.grad is not None and not torch.isfinite(p.grad).all():
+                    grad_finite = False
+                    break
+            diff = float((lp.detach() - torch.tensor(old_lps, device=dev)).abs().max().item())
+            max_replay = max(max_replay, diff)
+            policy.zero_grad(set_to_none=True)
 
     if not grad_finite:
-        raise RuntimeError('Qualification failed: nonfinite loss or gradient during Flash SDPA checkpointed backward')
+        raise RuntimeError('Qualification failed: nonfinite loss or gradient during Flash SDPA backward')
     if max_replay > max_replay_tol:
-        raise RuntimeError(f'Qualification failed: rollout-vs-training replay diff {max_replay:.4f} > {max_replay_tol}')
+        raise RuntimeError(f'Qualification failed: multi-prompt rollout-vs-training replay diff {max_replay:.4f} > {max_replay_tol}')
 
     eval_copy = copy.deepcopy(policy).to(device=dev, dtype=torch.bfloat16 if dev.type == 'cuda' else torch.float32).eval()
     eval_copy.set_rope(2048, float(getattr(eval_copy, 'rope_factor', 1.0)))
@@ -516,6 +540,7 @@ def qualify_gpu_runtime(ckpt_path: Path, tok_path: Path, *, depth: int = 8, max_
         'gpu': gpu_name,
         'compute_capability': f'{cap[0]}.{cap[1]}',
         'bf16_supported': bf16_ok,
+        'checkpoint_mode': eff_ckpt_mode,
         'depth': depth,
         'max_replay_diff': round(max_replay, 6),
         'grad_finite': grad_finite,
@@ -556,6 +581,10 @@ def main():
     parser.add_argument('--steps', type=int, default=100, help='Target optimizer updates (or groups if --budget-mode groups)')
     parser.add_argument('--budget-mode', choices=('updates', 'groups'), default='updates')
     parser.add_argument('--grad-accum-prompts', type=int, default=4)
+    parser.add_argument('--rollout-batch-prompts', type=int, default=None,
+                        help='Prompts rolled out in parallel per GPU pass (default: grad_accum_prompts; 4-8 ideal on A100 80GB)')
+    parser.add_argument('--checkpoint-mode', choices=('auto', 'none', 'core'), default='auto',
+                        help='auto disables core activation checkpointing on >=60 GiB GPUs (A100 80GB/G4/H100)')
     parser.add_argument('--group-size', type=int, default=4)
     parser.add_argument('--lr', type=float, default=1e-6)
     parser.add_argument('--kl-coef', type=float, default=0.0)
@@ -595,7 +624,7 @@ def main():
     ckpt_path, tok_path, ckpt_prov = _resolve_checkpoint_and_tokenizer(
         args.checkpoint, args.tokenizer, out_root / 'hf_cache', revision=args.hf_revision,
     )
-    qual = qualify_gpu_runtime(ckpt_path, tok_path, depth=max(eval_depths))
+    qual = qualify_gpu_runtime(ckpt_path, tok_path, depth=max(eval_depths), checkpoint_mode=args.checkpoint_mode)
     if args.qualify_only:
         atomic_json(out_root / 'qualification.json', qual)
         return
@@ -654,6 +683,8 @@ def main():
                 lr=args.lr, max_new_tokens=min(384, args.max_new_tokens),
                 temperature=1.0, top_p=1.0, depths=tuple(args.student_depths),
                 steps=args.steps, grad_accum_prompts=args.grad_accum_prompts,
+                rollout_batch_prompts=args.rollout_batch_prompts,
+                checkpoint_mode=args.checkpoint_mode,
                 budget_mode=args.budget_mode, dr_grpo=True, kv_cache_type='bf16',
                 seed=args.seed, save_every=max(25, args.steps // 2), return_model=True,
             )
@@ -667,7 +698,10 @@ def main():
                 lr=args.lr, max_new_tokens=min(384, args.max_new_tokens),
                 temperature=1.0, top_p=1.0, student_depths=tuple(args.student_depths),
                 teacher_depth=args.teacher_depth, steps=args.steps,
-                grad_accum_prompts=args.grad_accum_prompts, budget_mode=args.budget_mode,
+                grad_accum_prompts=args.grad_accum_prompts,
+                rollout_batch_prompts=args.rollout_batch_prompts,
+                checkpoint_mode=args.checkpoint_mode,
+                budget_mode=args.budget_mode,
                 kv_cache_type='bf16', seed=args.seed, save_every=max(25, args.steps // 2),
                 return_model=True,
             )

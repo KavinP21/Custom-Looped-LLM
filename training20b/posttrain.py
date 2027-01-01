@@ -24,6 +24,7 @@ import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 from transformers import AutoTokenizer, PreTrainedTokenizerFast
 
+from .cache import BatchedStaticKVCache
 from .checkpoint import compact_state, load_checkpoint_bundle
 from .formatting import encode_chat, tokenizer_identity, validate_tokenizer
 from .inference import make_kv_cache
@@ -998,6 +999,370 @@ def _cached_step(model, inp, cache, states, depth):
     return model.lm_head(x[:, -1]).float()
 
 
+def _resolve_checkpoint_mode(checkpoint_mode: str, device: torch.device, context: int) -> str:
+    """Auto-disable core activation checkpointing on >=60 GiB GPUs (e.g. A100 80GB, H100, G4) at <=2K ctx."""
+    if checkpoint_mode != 'auto':
+        return checkpoint_mode
+    if device.type == 'cuda' and context <= 2048:
+        total_gib = torch.cuda.get_device_properties(device).total_memory / (1024 ** 3)
+        if total_gib >= 60.0:
+            return 'none'
+    return 'core'
+
+
+def _apply_rope_batched(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    """Interleaved RoPE matching training20b.reference.model.apply_rotary_pos_emb for [B, H, S, D]."""
+    x_even = x[..., 0::2]
+    x_odd = x[..., 1::2]
+    c = cos[..., 0::2].to(x.dtype)
+    s = sin[..., 0::2].to(x.dtype)
+    out = torch.empty_like(x)
+    out[..., 0::2] = x_even * c - x_odd * s
+    out[..., 1::2] = x_odd * c + x_even * s
+    return out
+
+
+@torch.no_grad()
+def _batched_masked_attention(
+    attn,
+    x: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    *,
+    attn_mask: torch.Tensor | None,
+    is_causal: bool,
+    cache: BatchedStaticKVCache,
+    cache_key: tuple | None,
+    lora=None,
+    shared_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
+    return_kv: bool = False,
+):
+    b, length, width = x.shape
+    q_size = attn.n_heads * attn.head_dim
+    kv_size = attn.n_kv_heads * attn.head_dim
+    if shared_kv is not None:
+        q = F.linear(x, attn.qkv.weight[:q_size])
+        if lora is not None:
+            q = q + lora.qkv_lora(x)[..., :q_size]
+        q = q.view(b, length, attn.n_heads, attn.head_dim).transpose(1, 2)
+        if attn.q_bias is not None:
+            q = q + attn.q_bias[None, :, None, :].to(q.dtype)
+        q = _apply_rope_batched(q, cos, sin)
+        k, v = shared_kv
+        kv_out = shared_kv
+    else:
+        qkv = attn.qkv(x)
+        if lora is not None:
+            qkv = qkv + lora.qkv_lora(x)
+        q, k, v = qkv.split((q_size, kv_size, kv_size), dim=-1)
+        q = q.view(b, length, attn.n_heads, attn.head_dim).transpose(1, 2)
+        k = k.view(b, length, attn.n_kv_heads, attn.head_dim).transpose(1, 2)
+        v = v.view(b, length, attn.n_kv_heads, attn.head_dim).transpose(1, 2)
+        if attn.q_bias is not None:
+            q = q + attn.q_bias[None, :, None, :].to(q.dtype)
+        if attn.k_bias is not None:
+            k = k + attn.k_bias[None, :, None, :].to(k.dtype)
+        q = _apply_rope_batched(q, cos, sin)
+        k = _apply_rope_batched(k, cos, sin)
+        k, v = cache.append(cache_key, k, v)
+        kv_out = (k, v)
+    y = F.scaled_dot_product_attention(
+        q, k, v,
+        attn_mask=attn_mask,
+        is_causal=is_causal if attn_mask is None else False,
+        enable_gqa=(attn.n_heads != attn.n_kv_heads),
+    )
+    y_flat = y.transpose(1, 2).contiguous().view(b, length, width)
+    out = attn.out_proj(y_flat)
+    if lora is not None:
+        out = out + lora.out_lora(y_flat)
+    return (out, kv_out) if return_kv else out
+
+
+@torch.no_grad()
+def _batched_masked_sandwich(
+    block,
+    x: torch.Tensor,
+    cos: torch.Tensor,
+    sin: torch.Tensor,
+    *,
+    attn_mask: torch.Tensor | None,
+    is_causal: bool,
+    cache: BatchedStaticKVCache,
+    cache_key: tuple | None,
+    lora=None,
+    shared_kv=None,
+    return_kv: bool = False,
+):
+    attn_in = block.norm1(x)
+    res = _batched_masked_attention(
+        block.attention, attn_in, cos, sin,
+        attn_mask=attn_mask, is_causal=is_causal,
+        cache=cache, cache_key=cache_key,
+        lora=lora, shared_kv=shared_kv, return_kv=return_kv,
+    )
+    if return_kv:
+        attn_out, kv_out = res
+    else:
+        attn_out, kv_out = res, None
+    x = block.norm2(x + attn_out)
+    mlp_in = block.norm3(x)
+    if lora is None:
+        mlp_out = block.mlp(mlp_in)
+    else:
+        gu = block.mlp.gate_up(mlp_in) + lora.gate_up_lora(mlp_in)
+        gate, val = gu.chunk(2, dim=-1)
+        act = F.silu(gate) * val
+        mlp_out = block.mlp.down_proj(act) + lora.down_lora(act)
+    out = block.norm4(x + mlp_out)
+    return (out, kv_out) if return_kv else out
+
+
+@torch.no_grad()
+def _batched_masked_cached_step(
+    model,
+    ids: torch.Tensor,
+    pos_ids: torch.Tensor,
+    step_states: torch.Tensor,
+    cache: BatchedStaticKVCache,
+    depth: int,
+    *,
+    attn_mask: torch.Tensor | None,
+    is_causal: bool,
+) -> torch.Tensor:
+    rope_cos = model.rope_cos.to(ids.device)
+    rope_sin = model.rope_sin.to(ids.device)
+    cos = rope_cos[pos_ids].unsqueeze(1)
+    sin = rope_sin[pos_ids].unsqueeze(1)
+    h = model.embedding(ids) * model.embedding_multiplier
+    for i, block in enumerate(model.prelude):
+        h = _batched_masked_sandwich(
+            block, h, cos, sin, attn_mask=attn_mask, is_causal=is_causal,
+            cache=cache, cache_key=('prelude', 0, i),
+        )
+    s = step_states
+    interval = model.kv_share_interval
+    group_kvs = None
+    for r in range(depth):
+        cat = torch.cat((s, h), -1)
+        s = model.adapter(cat)
+        loop_idx = model.loop_adapters.clamp_loop(r) if model.loop_adapters is not None else None
+        if loop_idx is not None:
+            s = s + model.loop_adapters.adapter_loras[loop_idx](cat)
+        share_owner = (r % interval) == 0
+        new_kvs = [] if (interval > 1 and share_owner) else None
+        for i, block in enumerate(model.core):
+            lora = model.loop_adapters.block_loras[loop_idx][i] if loop_idx is not None else None
+            if interval == 1:
+                s = _batched_masked_sandwich(
+                    block, s, cos, sin, attn_mask=attn_mask, is_causal=is_causal,
+                    cache=cache, cache_key=('core', r, i), lora=lora,
+                )
+            elif share_owner:
+                s, kv_i = _batched_masked_sandwich(
+                    block, s, cos, sin, attn_mask=attn_mask, is_causal=is_causal,
+                    cache=cache, cache_key=('core', r, i), lora=lora, return_kv=True,
+                )
+                new_kvs.append(kv_i)
+            else:
+                s = _batched_masked_sandwich(
+                    block, s, cos, sin, attn_mask=attn_mask, is_causal=is_causal,
+                    cache=cache, cache_key=None, lora=lora, shared_kv=group_kvs[i],
+                )
+        if new_kvs is not None:
+            group_kvs = new_kvs
+    x = model.final_norm(s)
+    for i, block in enumerate(model.coda):
+        x = _batched_masked_sandwich(
+            block, x, cos, sin, attn_mask=attn_mask, is_causal=is_causal,
+            cache=cache, cache_key=('coda', 0, i),
+        )
+    x = model.final_norm(x)
+    cache.position += ids.shape[1]
+    return model.lm_head(x[:, -1]).float()
+
+
+@torch.no_grad()
+def _sample_multi_prompt_batch(
+    model,
+    tokenizer,
+    prompt_ids_list: list[list[int]],
+    group_size: int,
+    depth: int,
+    max_new_tokens: int,
+    temperature: float,
+    top_p: float,
+    seeds_per_prompt: list[list[int]],
+    device: torch.device,
+    *,
+    aligned_tail_seeds_per_prompt: list[list[int]] | None = None,
+    sync_every: int = 8,
+):
+    """Generate `len(prompt_ids_list) * group_size` rollouts in ONE left-padded masked GPU pass.
+
+    Mathematically identical to independent B=1 rollouts: each rollout gets its exact per-prompt
+    positions, left-padding mask, and deterministic s_0 stream, with active-batch compaction and
+    amortized host syncs (every `sync_every` tokens). Must run under normal SDPA dispatch (not
+    Flash-only) when prompts have heterogeneous lengths so masked attention works on all GPUs.
+    """
+    n_prompts = len(prompt_ids_list)
+    if n_prompts == 0:
+        return []
+    bsz = n_prompts * group_size
+    lens = [len(p) for p in prompt_ids_list for _ in range(group_size)]
+    p_max = max(lens)
+    pads = [p_max - l for l in lens]
+    d_model = model.config.d_model
+    kv_dtype = torch.bfloat16 if device.type == 'cuda' else model.embedding.weight.dtype
+    state_dtype = model.embedding.weight.dtype
+
+    input_ids = torch.zeros((bsz, p_max), dtype=torch.long, device=device)
+    prefill_pos = torch.zeros((bsz, p_max), dtype=torch.long, device=device)
+    prefill_states = torch.zeros((bsz, p_max, d_model), dtype=state_dtype, device=device)
+    decode_states = torch.zeros((bsz, max_new_tokens, d_model), dtype=state_dtype, device=device)
+    valid_keys = torch.ones((bsz, p_max + max_new_tokens), dtype=torch.bool, device=device)
+
+    flat_seeds = []
+    aligned_tail_len = (max_new_tokens + 1) if aligned_tail_seeds_per_prompt is not None else None
+    for p_idx, prompt_ids in enumerate(prompt_ids_list):
+        L = len(prompt_ids)
+        pad = p_max - L
+        p_tensor = torch.tensor(prompt_ids, dtype=torch.long, device=device)
+        p_pos = torch.arange(L, dtype=torch.long, device=device)
+        for g in range(group_size):
+            b = p_idx * group_size + g
+            r_seed = seeds_per_prompt[p_idx][g]
+            t_seed = aligned_tail_seeds_per_prompt[p_idx][g] if aligned_tail_seeds_per_prompt is not None else None
+            flat_seeds.append(r_seed)
+            input_ids[b, pad:] = p_tensor
+            prefill_pos[b, pad:] = p_pos
+            if pad > 0:
+                valid_keys[b, :pad] = False
+            full_s = _deterministic_state(
+                model, L + max_new_tokens, d_model, device, state_dtype, r_seed,
+                aligned_tail_len=aligned_tail_len, tail_seed=t_seed,
+            )[0]
+            prefill_states[b, pad:] = full_s[:L]
+            decode_states[b] = full_s[L:L + max_new_tokens]
+
+    cache = BatchedStaticKVCache(
+        batch_size=bsz,
+        n_kv_heads=model.config.n_kv_heads,
+        capacity=p_max + max_new_tokens,
+        head_dim=model.config.head_dim,
+        device=device,
+        dtype=kv_dtype,
+    )
+
+    has_padding = any(p > 0 for p in pads)
+    if has_padding:
+        causal_grid = torch.ones((p_max, p_max), dtype=torch.bool, device=device).tril()
+        diag = torch.eye(p_max, dtype=torch.bool, device=device)
+        prefill_mask = (valid_keys[:, None, None, :p_max] & causal_grid[None, None, :, :]) | diag[None, None, :, :]
+        logits = _batched_masked_cached_step(
+            model, input_ids, prefill_pos, prefill_states, cache, depth,
+            attn_mask=prefill_mask, is_causal=False,
+        )
+    else:
+        logits = _batched_masked_cached_step(
+            model, input_ids, prefill_pos, prefill_states, cache, depth,
+            attn_mask=None, is_causal=(p_max > 1),
+        )
+
+    sample_gen = torch.Generator(device=device if device.type == 'cuda' else 'cpu')
+    sample_gen.manual_seed((int(flat_seeds[0]) * 2654435761 + n_prompts * 97) % (2**31 - 1))
+
+    tok_buf = torch.zeros((bsz, max_new_tokens), dtype=torch.long, device=device)
+    lp_buf = torch.zeros((bsz, max_new_tokens), dtype=torch.float32, device=device)
+    lengths = torch.zeros(bsz, dtype=torch.long, device=device)
+
+    active_orig = torch.arange(bsz, dtype=torch.long, device=device)
+    active_finished = torch.zeros(bsz, dtype=torch.bool, device=device)
+    next_pos = torch.tensor(lens, dtype=torch.long, device=device)
+
+    for step_idx in range(max_new_tokens):
+        if temperature <= 0.0:
+            log_probs = F.log_softmax(logits, dim=-1)
+            next_tok = log_probs.argmax(dim=-1)
+            tok_lp = log_probs.gather(-1, next_tok.unsqueeze(-1)).squeeze(-1)
+        else:
+            scaled = logits / float(temperature)
+            if top_p >= 1.0:
+                log_probs = F.log_softmax(scaled, dim=-1)
+                probs = log_probs.exp()
+                if device.type == 'cuda':
+                    next_tok = torch.multinomial(probs, 1, generator=sample_gen).squeeze(-1)
+                else:
+                    next_tok = torch.multinomial(probs.cpu(), 1, generator=sample_gen).squeeze(-1).to(device)
+                tok_lp = log_probs.gather(-1, next_tok.unsqueeze(-1)).squeeze(-1)
+            else:
+                sorted_logits, sorted_idx = scaled.sort(dim=-1, descending=True)
+                sorted_probs = F.softmax(sorted_logits, dim=-1)
+                remove = sorted_probs.cumsum(dim=-1) - sorted_probs > float(top_p)
+                remove[..., 0] = False
+                masked_logits = sorted_logits.masked_fill(remove, float('-inf'))
+                masked_logp = F.log_softmax(masked_logits, dim=-1)
+                masked_probs = masked_logp.exp()
+                if device.type == 'cuda':
+                    picked = torch.multinomial(masked_probs, 1, generator=sample_gen)
+                else:
+                    picked = torch.multinomial(masked_probs.cpu(), 1, generator=sample_gen).to(device)
+                next_tok = sorted_idx.gather(-1, picked).squeeze(-1)
+                tok_lp = masked_logp.gather(-1, picked).squeeze(-1)
+
+        alive = ~active_finished
+        tok_buf[active_orig, step_idx] = torch.where(alive, next_tok, torch.zeros_like(next_tok))
+        lp_buf[active_orig, step_idx] = torch.where(alive, tok_lp, torch.zeros_like(tok_lp))
+        lengths[active_orig] = lengths[active_orig] + alive.long()
+
+        hit_eos = (next_tok == 0) | (next_tok == 2)
+        active_finished = active_finished | hit_eos
+        if step_idx + 1 == max_new_tokens:
+            break
+
+        # Amortize host sync & compact finished rows every `sync_every` steps.
+        if (step_idx + 1) % max(1, int(sync_every)) == 0:
+            n_alive = int((~active_finished).sum().item())
+            if n_alive == 0:
+                break
+            if n_alive <= int(0.75 * active_orig.numel()):
+                keep_local = torch.nonzero(~active_finished, as_tuple=False).reshape(-1)
+                cache.compact(keep_local)
+                valid_keys = valid_keys.index_select(0, keep_local).contiguous()
+                next_pos = next_pos.index_select(0, keep_local).contiguous()
+                decode_states = decode_states.index_select(0, keep_local).contiguous()
+                next_tok = next_tok.index_select(0, keep_local).contiguous()
+                active_orig = active_orig.index_select(0, keep_local).contiguous()
+                active_finished = torch.zeros(n_alive, dtype=torch.bool, device=device)
+                has_padding = bool((~valid_keys[:, :p_max]).any().item())
+
+        feed_ids = torch.where(active_finished, torch.zeros_like(next_tok), next_tok).unsqueeze(1)
+        step_pos = torch.where(active_finished, torch.zeros_like(next_pos), next_pos).unsqueeze(1)
+        step_st = decode_states[:, step_idx:step_idx + 1, :]
+        k_len = cache.position + 1
+        decode_mask = valid_keys[:, None, None, :k_len] if has_padding else None
+        logits = _batched_masked_cached_step(
+            model, feed_ids, step_pos, step_st, cache, depth,
+            attn_mask=decode_mask, is_causal=False,
+        )
+        next_pos = next_pos + 1
+
+    tok_cpu = tok_buf.cpu().tolist()
+    lp_cpu = lp_buf.cpu().tolist()
+    len_cpu = lengths.cpu().tolist()
+    grouped: list[list[tuple[list[int], int, str, list[float]]]] = []
+    for p_idx in range(n_prompts):
+        p_out = []
+        for g in range(group_size):
+            b = p_idx * group_size + g
+            n = int(len_cpu[b])
+            gen_ids = tok_cpu[b][:n]
+            text = tokenizer.decode([t for t in gen_ids if t not in (0, 1, 2)], skip_special_tokens=True)
+            p_out.append((gen_ids, flat_seeds[b], text, lp_cpu[b][:n]))
+        grouped.append(p_out)
+    return grouped
+
+
 @torch.no_grad()
 def _sample_rollout_batch(
     model,
@@ -1119,7 +1484,9 @@ def _assert_zero_dropout(model):
             raise ValueError(f'On-policy RL/distillation requires numeric dropout=0 on {name}, found {drop_attr}')
 
 
-def _sequence_logprobs_and_entropy(model, input_ids, labels, *, depth, initial_state, chunk_tokens=128):
+def _sequence_logprobs_and_entropy(
+    model, input_ids, labels, *, depth, initial_state, chunk_tokens=128, use_checkpoint=True,
+):
     """Compute per-supervised-token log-probs and policy entropy in chunks."""
     hidden = model.hidden(input_ids, depth=depth, initial_state=initial_state)[0, :-1]
     targets = labels[0, 1:]
@@ -1142,7 +1509,7 @@ def _sequence_logprobs_and_entropy(model, input_ids, labels, *, depth, initial_s
     for start in range(0, y_sup.numel(), chunk_tokens):
         h_c = h_sup[start:start + chunk_tokens]
         y_c = y_sup[start:start + chunk_tokens]
-        if model.training and torch.is_grad_enabled():
+        if use_checkpoint and model.training and torch.is_grad_enabled():
             lp_c, ent_c = checkpoint(_chunk, h_c, model.lm_head.weight, y_c, use_reentrant=False)
         else:
             lp_c, ent_c = _chunk(h_c, model.lm_head.weight, y_c)
@@ -1168,6 +1535,8 @@ def run_grpo(
     depths=(8,),
     steps=100,
     grad_accum_prompts=4,
+    rollout_batch_prompts=None,
+    checkpoint_mode='auto',
     budget_mode='updates',
     warmup_steps=10,
     dr_grpo=True,
@@ -1185,9 +1554,16 @@ def run_grpo(
         )
     dev = torch.device(device)
     out = Path(output_dir); out.mkdir(parents=True, exist_ok=True)
-    policy, ref, tokenizer, meta = load_policy_and_ref(checkpoint_path, tokenizer_path, dev, context=context)
+    if kl_coef > 0.0:
+        policy, ref, tokenizer, meta = load_policy_and_ref(checkpoint_path, tokenizer_path, dev, context=context)
+    else:
+        policy, tokenizer, meta = load_policy_only(checkpoint_path, tokenizer_path, dev, context=context)
+        ref = None
     _assert_zero_dropout(policy)
     policy.config.tbptt_steps = max(depths)
+    eff_ckpt_mode = _resolve_checkpoint_mode(checkpoint_mode, dev, context)
+    policy.configure_runtime(eff_ckpt_mode, False)
+    r_batch_p = max(1, int(rollout_batch_prompts if rollout_batch_prompts is not None else grad_accum_prompts))
 
     prompts = _load_jsonl(dataset_path)
     if not prompts:
@@ -1271,119 +1647,165 @@ def run_grpo(
         if attempted_groups >= max_attempts or prompt_checks >= max_prompt_checks:
             break
 
-        if cursor % len(prompts) == 0:
-            rng.shuffle(prompts)
-        row = prompts[cursor % len(prompts)]
-        cursor += 1
-        prompt_checks += 1
-        messages = row.get('messages') or [{'role': 'user', 'content': row['prompt']}]
-        prompt_ids, _ = encode_chat(messages, tokenizer, generation=True)
-        if len(prompt_ids) + max_new_tokens > context:
-            continue
+        # Never roll out more prompts than remain in the current optimizer accumulation window,
+        # so an optimizer.step() can NEVER happen mid-batch and make remaining rollouts stale/off-policy.
+        remaining_accum = max(1, grad_accum_prompts - accum_count)
+        max_want = min(r_batch_p, remaining_accum)
+        if budget_mode == 'groups':
+            max_want = min(max_want, steps - attempted_groups)
+        max_want = min(max_want, max_attempts - attempted_groups)
+        if max_want <= 0:
+            break
 
-        attempted_groups += 1
+        batch_rows = []
+        batch_pids = []
+        batch_seeds = []
+        while len(batch_rows) < max_want and prompt_checks < max_prompt_checks:
+            if cursor % len(prompts) == 0:
+                rng.shuffle(prompts)
+            row = prompts[cursor % len(prompts)]
+            cursor += 1
+            prompt_checks += 1
+            messages = row.get('messages') or [{'role': 'user', 'content': row['prompt']}]
+            prompt_ids, _ = encode_chat(messages, tokenizer, generation=True)
+            if len(prompt_ids) + max_new_tokens > context:
+                continue
+            g_idx = attempted_groups + len(batch_rows) + 1
+            batch_rows.append(row)
+            batch_pids.append(prompt_ids)
+            batch_seeds.append([seed * 1009 + g_idx * 37 + g for g in range(group_size)])
+
+        if not batch_rows:
+            break
+
         depth = rng.choice(depths)
         last_depth = depth
-        r_seeds = [seed * 1009 + attempted_groups * 37 + g for g in range(group_size)]
-
         policy.eval()
-        with attention_context(dev), _autocast(dev):
-            batch_out = _sample_rollout_batch(
-                policy, tokenizer, prompt_ids, group_size, depth, max_new_tokens,
-                temperature, top_p, r_seeds, dev, kv_cache_type=kv_cache_type, return_logprobs=True,
-            )
-        rollouts = [(gen_ids, r_seed, old_lps) for gen_ids, r_seed, _, old_lps in batch_out]
-        rewards = [score_rollout(text, row) for _, _, text, _ in batch_out]
-        generated_tokens += sum(len(g[0]) for g in rollouts)
-
-        mean_r = sum(rewards) / len(rewards)
-        var_r = sum((r - mean_r) ** 2 for r in rewards) / len(rewards)
-        std_r = math.sqrt(var_r)
-        if std_r <= 1e-6:
-            skipped_groups += 1
-            rec = {
-                'attempted_group': attempted_groups,
-                'update': optimizer_updates,
-                'depth': depth,
-                'mean_reward': mean_r,
-                'skipped': True,
-                'wall_seconds': round(time.perf_counter() - t_start, 2),
-            }
-            with metrics_path.open('a') as stream:
-                stream.write(json.dumps(rec) + '\n')
-            continue
-
-        usable_groups += 1
-        sum_r = sum(rewards)
-        if dr_grpo and group_size >= 2:
-            # Leave-one-out centered reward baseline (unbiased).
-            advs = [r - (sum_r - r) / (group_size - 1) for r in rewards]
-        elif dr_grpo:
-            advs = [r - mean_r for r in rewards]
-        else:
-            advs = [(r - mean_r) / (std_r + 1e-6) for r in rewards]
-
-        policy.train()
-        group_loss = 0.0
-        group_kl = 0.0
-        group_ent = 0.0
-        group_replay_max = 0.0
-        valid_r = 0
-        for (gen_ids, r_seed, old_lps), adv in zip(rollouts, advs):
-            if not gen_ids:
-                continue
-            valid_r += 1
-            full = prompt_ids + gen_ids
-            labels = [-100] * len(prompt_ids) + gen_ids
-            ids_t = torch.tensor([full], device=dev, dtype=torch.long)
-            lbl_t = torch.tensor([labels], device=dev, dtype=torch.long)
-            init_state = _deterministic_state(policy, len(full), policy.config.d_model, dev, policy.embedding.weight.dtype, r_seed)
-            ref_state = _deterministic_state(ref, len(full), ref.config.d_model, dev, ref.embedding.weight.dtype, r_seed)
-            if kl_coef > 0.0:
-                with torch.no_grad(), attention_context(dev), _autocast(dev):
-                    ref_tok = sequence_token_logprobs(ref, ids_t, lbl_t, depth=depth, initial_state=ref_state)
-            else:
-                ref_tok = None
-            with attention_context(dev):
-                with _autocast(dev):
-                    pi_tok, ent = _sequence_logprobs_and_entropy(policy, ids_t, lbl_t, depth=depth, initial_state=init_state)
-                    if ref_tok is not None:
-                        diff = (ref_tok - pi_tok).clamp(-10.0, 10.0)
-                        k3 = torch.expm1(diff) - diff
-                    else:
-                        k3 = torch.zeros_like(pi_tok)
-                    per_tok = -adv * pi_tok + float(kl_coef) * k3
-                    denom = (max(1, max_new_tokens) * len(rollouts) * grad_accum_prompts) if dr_grpo else (
-                        max(1, pi_tok.numel()) * len(rollouts) * grad_accum_prompts
+        if kv_cache_type != 'bf16':
+            with attention_context(dev), _autocast(dev):
+                grouped_out = [
+                    _sample_rollout_batch(
+                        policy, tokenizer, pids, group_size, depth, max_new_tokens,
+                        temperature, top_p, seeds, dev, kv_cache_type=kv_cache_type, return_logprobs=True,
                     )
-                    obj = per_tok.sum() / denom
-                obj.backward()
-            with torch.no_grad():
-                old_t = torch.tensor(old_lps, device=dev, dtype=torch.float32) if old_lps is not None else None
-                if strict_on_policy and (
-                    old_t is None or old_t.numel() != pi_tok.numel() or not torch.isfinite(old_t).all()
-                ):
-                    raise RuntimeError('Missing, mismatched, or nonfinite rollout behavior log-probabilities in GRPO')
-                if old_t is not None and old_t.numel() == pi_tok.numel() and old_t.numel() > 0:
-                    diff_max = float((pi_tok.detach() - old_t).abs().max().item())
-                    group_replay_max = max(group_replay_max, diff_max)
-                    if strict_on_policy and max_replay_tol is not None and diff_max > float(max_replay_tol):
-                        raise RuntimeError(
-                            f'GRPO on-policy replay log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol}'
+                    for pids, seeds in zip(batch_pids, batch_seeds)
+                ]
+        elif len(batch_rows) == 1:
+            with attention_context(dev), _autocast(dev):
+                grouped_out = [
+                    _sample_rollout_batch(
+                        policy, tokenizer, batch_pids[0], group_size, depth, max_new_tokens,
+                        temperature, top_p, batch_seeds[0], dev, kv_cache_type='bf16', return_logprobs=True,
+                    )
+                ]
+        else:
+            # Multi-prompt left-padded masked decode uses normal SDPA dispatch (Flash rejects bool masks).
+            with _autocast(dev):
+                grouped_out = _sample_multi_prompt_batch(
+                    policy, tokenizer, batch_pids, group_size, depth, max_new_tokens,
+                    temperature, top_p, batch_seeds, dev,
+                )
+
+        for row, prompt_ids, batch_out in zip(batch_rows, batch_pids, grouped_out):
+            if budget_mode == 'updates' and optimizer_updates >= steps:
+                break
+            if budget_mode == 'groups' and attempted_groups >= steps:
+                break
+            attempted_groups += 1
+            rollouts = [(gen_ids, r_seed, old_lps) for gen_ids, r_seed, _, old_lps in batch_out]
+            rewards = [score_rollout(text, row) for _, _, text, _ in batch_out]
+            generated_tokens += sum(len(g[0]) for g in rollouts)
+
+            mean_r = sum(rewards) / len(rewards)
+            var_r = sum((r - mean_r) ** 2 for r in rewards) / len(rewards)
+            std_r = math.sqrt(var_r)
+            if std_r <= 1e-6:
+                skipped_groups += 1
+                rec = {
+                    'attempted_group': attempted_groups,
+                    'update': optimizer_updates,
+                    'depth': depth,
+                    'mean_reward': mean_r,
+                    'skipped': True,
+                    'wall_seconds': round(time.perf_counter() - t_start, 2),
+                }
+                with metrics_path.open('a') as stream:
+                    stream.write(json.dumps(rec) + '\n')
+                continue
+
+            usable_groups += 1
+            sum_r = sum(rewards)
+            if dr_grpo and group_size >= 2:
+                advs = [r - (sum_r - r) / (group_size - 1) for r in rewards]
+            elif dr_grpo:
+                advs = [r - mean_r for r in rewards]
+            else:
+                advs = [(r - mean_r) / (std_r + 1e-6) for r in rewards]
+
+            policy.train()
+            group_loss = 0.0
+            group_kl = 0.0
+            group_ent = 0.0
+            group_replay_max = 0.0
+            valid_r = 0
+            for (gen_ids, r_seed, old_lps), adv in zip(rollouts, advs):
+                if not gen_ids:
+                    continue
+                valid_r += 1
+                full = prompt_ids + gen_ids
+                labels = [-100] * len(prompt_ids) + gen_ids
+                ids_t = torch.tensor([full], device=dev, dtype=torch.long)
+                lbl_t = torch.tensor([labels], device=dev, dtype=torch.long)
+                init_state = _deterministic_state(policy, len(full), policy.config.d_model, dev, policy.embedding.weight.dtype, r_seed)
+                if ref is not None and kl_coef > 0.0:
+                    ref_state = _deterministic_state(ref, len(full), ref.config.d_model, dev, ref.embedding.weight.dtype, r_seed)
+                    with torch.no_grad(), attention_context(dev), _autocast(dev):
+                        ref_tok = sequence_token_logprobs(ref, ids_t, lbl_t, depth=depth, initial_state=ref_state)
+                else:
+                    ref_tok = None
+                with attention_context(dev):
+                    with _autocast(dev):
+                        pi_tok, ent = _sequence_logprobs_and_entropy(
+                            policy, ids_t, lbl_t, depth=depth, initial_state=init_state,
+                            use_checkpoint=(dev.type == 'cuda' and eff_ckpt_mode != 'none'),
                         )
-            group_loss += float(obj.detach().item())
-            group_kl += float(k3.mean().detach().item()) / len(rollouts)
-            group_ent += float(ent.item())
+                        if ref_tok is not None:
+                            diff = (ref_tok - pi_tok).clamp(-10.0, 10.0)
+                            k3 = torch.expm1(diff) - diff
+                        else:
+                            k3 = torch.zeros_like(pi_tok)
+                        per_tok = -adv * pi_tok + float(kl_coef) * k3
+                        denom = (max(1, max_new_tokens) * len(rollouts) * grad_accum_prompts) if dr_grpo else (
+                            max(1, pi_tok.numel()) * len(rollouts) * grad_accum_prompts
+                        )
+                        obj = per_tok.sum() / denom
+                    obj.backward()
+                with torch.no_grad():
+                    old_t = torch.tensor(old_lps, device=dev, dtype=torch.float32) if old_lps is not None else None
+                    if strict_on_policy and (
+                        old_t is None or old_t.numel() != pi_tok.numel() or not torch.isfinite(old_t).all()
+                    ):
+                        raise RuntimeError('Missing, mismatched, or nonfinite rollout behavior log-probabilities in GRPO')
+                    if old_t is not None and old_t.numel() == pi_tok.numel() and old_t.numel() > 0:
+                        diff_max = float((pi_tok.detach() - old_t).abs().max().item())
+                        group_replay_max = max(group_replay_max, diff_max)
+                        if strict_on_policy and max_replay_tol is not None and diff_max > float(max_replay_tol):
+                            raise RuntimeError(
+                                f'GRPO on-policy replay log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol}'
+                            )
+                group_loss += float(obj.detach().item())
+                group_kl += float(k3.mean().detach().item()) / len(rollouts)
+                group_ent += float(ent.item())
 
-        accum_count += 1
-        accum_loss += group_loss
-        accum_kl += group_kl
-        accum_ent += (group_ent / max(1, valid_r))
-        accum_rew += mean_r
-        accum_replay_max = max(accum_replay_max, group_replay_max)
+            accum_count += 1
+            accum_loss += group_loss
+            accum_kl += group_kl
+            accum_ent += (group_ent / max(1, valid_r))
+            accum_rew += mean_r
+            accum_replay_max = max(accum_replay_max, group_replay_max)
 
-        if accum_count >= grad_accum_prompts:
-            _flush_grpo_update()
+            if accum_count >= grad_accum_prompts:
+                _flush_grpo_update()
 
     # Flush any pending partial accumulation gradients cleanly when the loop terminates.
     _flush_grpo_update()
@@ -1677,6 +2099,8 @@ def run_aopd(
     teacher_depth=8,
     steps=100,
     grad_accum_prompts=4,
+    rollout_batch_prompts=None,
+    checkpoint_mode='auto',
     budget_mode='updates',
     warmup_steps=10,
     kv_cache_type='bf16',
@@ -1700,8 +2124,6 @@ def run_aopd(
             f'(got temperature={temperature}, top_p={top_p}, kv_cache_type={kv_cache_type})'
         )
     if length_norm is None:
-        # Paper-faithful defaults: fixed horizon H for advantage_aopd (arXiv:2610.31563),
-        # response-averaged for vanilla_opd & asymmetric_aopd (arXiv:2605.06387).
         length_norm = 'fixed' if mode == 'advantage_aopd' else 'mean'
 
     dev = torch.device(device)
@@ -1716,6 +2138,9 @@ def run_aopd(
         frozen_ref = None
     _assert_zero_dropout(policy)
     policy.config.tbptt_steps = max(max(student_depths), teacher_depth)
+    eff_ckpt_mode = _resolve_checkpoint_mode(checkpoint_mode, dev, context)
+    policy.configure_runtime(eff_ckpt_mode, False)
+    r_batch_p = max(1, int(rollout_batch_prompts if rollout_batch_prompts is not None else grad_accum_prompts))
 
     prompts = _load_jsonl(dataset_path)
     if not prompts:
@@ -1801,165 +2226,212 @@ def run_aopd(
         if attempted_groups >= max_attempts or prompt_checks >= max_prompt_checks:
             break
 
-        if cursor % len(prompts) == 0:
-            rng.shuffle(prompts)
-        row = prompts[cursor % len(prompts)]
-        cursor += 1
-        prompt_checks += 1
+        # Never roll out more prompts than remain in the current optimizer accumulation window,
+        # so an optimizer.step() can NEVER happen mid-batch and make remaining rollouts stale/off-policy.
+        remaining_accum = max(1, grad_accum_prompts - accum_count)
+        max_want = min(r_batch_p, remaining_accum)
+        if budget_mode == 'groups':
+            max_want = min(max_want, steps - attempted_groups)
+        max_want = min(max_want, max_attempts - attempted_groups)
+        if max_want <= 0:
+            break
 
-        messages = row.get('messages') or [{'role': 'user', 'content': row['prompt']}]
-        prompt_ids, _ = encode_chat(messages, tokenizer, generation=True)
-        if len(prompt_ids) + max_new_tokens > context:
-            continue
-
+        batch_rows = []
+        batch_pids = []
+        batch_tpids = []
+        batch_rseeds = []
+        batch_tseeds = []
         max_teacher_prompt = context - max_new_tokens
-        teacher_messages = _build_privileged_teacher_messages(row, tokenizer, max_teacher_tokens=max_teacher_prompt)
-        teacher_prompt_ids, _ = encode_chat(teacher_messages, tokenizer, generation=True)
-        if len(teacher_prompt_ids) + max_new_tokens > context:
-            continue
+        while len(batch_rows) < max_want and prompt_checks < max_prompt_checks:
+            if cursor % len(prompts) == 0:
+                rng.shuffle(prompts)
+            row = prompts[cursor % len(prompts)]
+            cursor += 1
+            prompt_checks += 1
+            messages = row.get('messages') or [{'role': 'user', 'content': row['prompt']}]
+            prompt_ids, _ = encode_chat(messages, tokenizer, generation=True)
+            if len(prompt_ids) + max_new_tokens > context:
+                continue
+            teacher_messages = _build_privileged_teacher_messages(row, tokenizer, max_teacher_tokens=max_teacher_prompt)
+            teacher_prompt_ids, _ = encode_chat(teacher_messages, tokenizer, generation=True)
+            if len(teacher_prompt_ids) + max_new_tokens > context:
+                continue
+            g_idx = attempted_groups + len(batch_rows) + 1
+            batch_rows.append(row)
+            batch_pids.append(prompt_ids)
+            batch_tpids.append(teacher_prompt_ids)
+            batch_rseeds.append([seed * 1009 + g_idx * 37 + g for g in range(group_size)])
+            batch_tseeds.append([seed * 4099 + g_idx * 53 + g for g in range(group_size)])
 
-        attempted_groups += 1
+        if not batch_rows:
+            break
+
         s_depth = rng.choice(student_depths)
         last_s_depth = s_depth
         t_depth = int(teacher_depth)
 
-        r_seeds = [seed * 1009 + attempted_groups * 37 + g for g in range(group_size)]
-        tail_seeds = [seed * 4099 + attempted_groups * 53 + g for g in range(group_size)]
-
         policy.eval()
-        with attention_context(dev), _autocast(dev):
-            batch_out = _sample_rollout_batch(
-                policy, tokenizer, prompt_ids, group_size, s_depth, max_new_tokens,
-                temperature, top_p, r_seeds, dev, kv_cache_type=kv_cache_type,
-                aligned_tail_seeds=tail_seeds, return_logprobs=True,
-            )
-        rollouts = [(gen_ids, r_seed, t_seed, old_lps) for (gen_ids, r_seed, _, old_lps), t_seed in zip(batch_out, tail_seeds)]
-        generated_tokens += sum(len(g[0]) for g in rollouts)
-        if needs_rewards:
-            rewards = [score_rollout(text, row) for _, _, text, _ in batch_out]
-            mean_r = sum(rewards) / max(1, len(rewards))
-            std_r = math.sqrt(sum((r - mean_r) ** 2 for r in rewards) / max(1, len(rewards)))
+        if kv_cache_type != 'bf16':
+            with attention_context(dev), _autocast(dev):
+                grouped_out = [
+                    _sample_rollout_batch(
+                        policy, tokenizer, pids, group_size, s_depth, max_new_tokens,
+                        temperature, top_p, rseeds, dev, kv_cache_type=kv_cache_type,
+                        aligned_tail_seeds=tseeds, return_logprobs=True,
+                    )
+                    for pids, rseeds, tseeds in zip(batch_pids, batch_rseeds, batch_tseeds)
+                ]
+        elif len(batch_rows) == 1:
+            with attention_context(dev), _autocast(dev):
+                grouped_out = [
+                    _sample_rollout_batch(
+                        policy, tokenizer, batch_pids[0], group_size, s_depth, max_new_tokens,
+                        temperature, top_p, batch_rseeds[0], dev, kv_cache_type='bf16',
+                        aligned_tail_seeds=batch_tseeds[0], return_logprobs=True,
+                    )
+                ]
         else:
-            rewards = [0.0] * len(batch_out)
-            mean_r = 0.0
-            std_r = 0.0
+            with _autocast(dev):
+                grouped_out = _sample_multi_prompt_batch(
+                    policy, tokenizer, batch_pids, group_size, s_depth, max_new_tokens,
+                    temperature, top_p, batch_rseeds, dev,
+                    aligned_tail_seeds_per_prompt=batch_tseeds,
+                )
 
-        # Advantage-based AOPD has exact zero gradient on zero-variance reward groups (R_tilde == 0).
-        if mode == 'advantage_aopd' and std_r <= 1e-6:
-            skipped_groups += 1
-            rec = {
-                'attempted_group': attempted_groups,
-                'update': optimizer_updates,
-                'mode': mode,
-                'student_depth': s_depth,
-                'teacher_depth': t_depth,
-                'mean_reward': mean_r,
-                'skipped': True,
-                'wall_seconds': round(time.perf_counter() - t_start, 2),
-            }
-            with metrics_path.open('a') as stream:
-                stream.write(json.dumps(rec) + '\n')
-            continue
+        for row, prompt_ids, teacher_prompt_ids, tail_seeds, batch_out in zip(
+            batch_rows, batch_pids, batch_tpids, batch_tseeds, grouped_out,
+        ):
+            if budget_mode == 'updates' and optimizer_updates >= steps:
+                break
+            if budget_mode == 'groups' and attempted_groups >= steps:
+                break
+            attempted_groups += 1
+            rollouts = [(gen_ids, r_seed, t_seed, old_lps) for (gen_ids, r_seed, _, old_lps), t_seed in zip(batch_out, tail_seeds)]
+            generated_tokens += sum(len(g[0]) for g in rollouts)
+            if needs_rewards:
+                rewards = [score_rollout(text, row) for _, _, text, _ in batch_out]
+                mean_r = sum(rewards) / max(1, len(rewards))
+                std_r = math.sqrt(sum((r - mean_r) ** 2 for r in rewards) / max(1, len(rewards)))
+            else:
+                rewards = [0.0] * len(batch_out)
+                mean_r = 0.0
+                std_r = 0.0
 
-        usable_groups += 1
-        sum_r = sum(rewards)
-        teacher_model = policy if teacher_mode == 'current' else frozen_ref
-
-        precomputed = []
-        teacher_model.eval()
-        for (gen_ids, r_seed, t_seed, old_lps), rew in zip(rollouts, rewards):
-            if not gen_ids:
+            if mode == 'advantage_aopd' and std_r <= 1e-6:
+                skipped_groups += 1
+                rec = {
+                    'attempted_group': attempted_groups,
+                    'update': optimizer_updates,
+                    'mode': mode,
+                    'student_depth': s_depth,
+                    'teacher_depth': t_depth,
+                    'mean_reward': mean_r,
+                    'skipped': True,
+                    'wall_seconds': round(time.perf_counter() - t_start, 2),
+                }
+                with metrics_path.open('a') as stream:
+                    stream.write(json.dumps(rec) + '\n')
                 continue
-            rl_adv = (rew - (sum_r - rew) / (group_size - 1)) if group_size >= 2 else (rew - mean_r)
-            s_full = prompt_ids + gen_ids
-            s_lbl = [-100] * len(prompt_ids) + gen_ids
-            t_full = teacher_prompt_ids + gen_ids
-            t_lbl = [-100] * len(teacher_prompt_ids) + gen_ids
-            s_ids_t = torch.tensor([s_full], device=dev, dtype=torch.long)
-            s_lbl_t = torch.tensor([s_lbl], device=dev, dtype=torch.long)
-            t_ids_t = torch.tensor([t_full], device=dev, dtype=torch.long)
-            t_lbl_t = torch.tensor([t_lbl], device=dev, dtype=torch.long)
-            tail_len = len(gen_ids) + 1
-            t_state = _deterministic_state(
-                teacher_model, len(t_full), teacher_model.config.d_model, dev,
-                teacher_model.embedding.weight.dtype, r_seed + 7919,
-                aligned_tail_len=tail_len, tail_seed=t_seed,
-            )
-            with torch.no_grad(), attention_context(dev), _autocast(dev):
-                h_teacher, y_t = _supervised_hidden(teacher_model, t_ids_t, t_lbl_t, depth=t_depth, initial_state=t_state)
-                if frozen_ref is not None and kl_coef > 0.0:
-                    ref_state = _deterministic_state(
-                        frozen_ref, len(s_full), frozen_ref.config.d_model, dev,
-                        frozen_ref.embedding.weight.dtype, r_seed,
-                        aligned_tail_len=tail_len, tail_seed=t_seed,
-                    )
-                    h_ref, _ = _supervised_hidden(frozen_ref, s_ids_t, s_lbl_t, depth=s_depth, initial_state=ref_state)
-                else:
-                    h_ref = None
-            precomputed.append((s_ids_t, s_lbl_t, r_seed, t_seed, tail_len, old_lps, rl_adv, h_teacher.detach(), y_t, h_ref))
 
-        policy.train()
-        group_loss = group_ent = group_pos = group_tkl = group_rkl = group_replay_max = 0.0
-        n_valid = len(precomputed)
-        for s_ids_t, s_lbl_t, r_seed, t_seed, tail_len, old_lps, rl_adv, h_teacher, y_t, h_ref in precomputed:
-            s_state = _deterministic_state(
-                policy, s_ids_t.shape[1], policy.config.d_model, dev,
-                policy.embedding.weight.dtype, r_seed,
-                aligned_tail_len=tail_len, tail_seed=t_seed,
-            )
-            beh_t = torch.tensor(old_lps, device=dev, dtype=torch.float32) if old_lps is not None else None
-            if strict_on_policy and (
-                beh_t is None or beh_t.numel() != (s_lbl_t[0, 1:] != -100).sum().item() or not torch.isfinite(beh_t).all()
-            ):
-                raise RuntimeError(f'Missing, mismatched, or nonfinite rollout behavior log-probabilities in {mode}')
-            with attention_context(dev):
-                with _autocast(dev):
-                    h_student, y_s = _supervised_hidden(policy, s_ids_t, s_lbl_t, depth=s_depth, initial_state=s_state)
-                    assert y_s.shape == y_t.shape and torch.equal(y_s, y_t), 'Student/teacher target token alignment mismatch'
-                    loss_sum, stats, pi_tok_det = aopd_chunked_token_loss(
-                        h_student, h_teacher, h_ref, y_s,
-                        policy.lm_head.weight, teacher_model.lm_head.weight.detach(),
-                        ref_lm_head=(frozen_ref.lm_head.weight if frozen_ref is not None else None),
-                        behavior_logprobs=(beh_t if (beh_t is not None and beh_t.numel() == y_s.numel()) else None),
-                        rl_adv=rl_adv, mode=mode,
-                        dist_coef=dist_coef, fkl_coef=fkl_coef, kl_coef=kl_coef,
-                        topk_support=topk_support, importance_cap=importance_cap,
-                        use_checkpoint=(dev.type == 'cuda'),
-                    )
-                    if length_norm == 'fixed':
-                        denom = max(1, max_new_tokens) * max(1, n_valid) * grad_accum_prompts
+            usable_groups += 1
+            sum_r = sum(rewards)
+            teacher_model = policy if teacher_mode == 'current' else frozen_ref
+
+            precomputed = []
+            teacher_model.eval()
+            for (gen_ids, r_seed, t_seed, old_lps), rew in zip(rollouts, rewards):
+                if not gen_ids:
+                    continue
+                rl_adv = (rew - (sum_r - rew) / (group_size - 1)) if group_size >= 2 else (rew - mean_r)
+                s_full = prompt_ids + gen_ids
+                s_lbl = [-100] * len(prompt_ids) + gen_ids
+                t_full = teacher_prompt_ids + gen_ids
+                t_lbl = [-100] * len(teacher_prompt_ids) + gen_ids
+                s_ids_t = torch.tensor([s_full], device=dev, dtype=torch.long)
+                s_lbl_t = torch.tensor([s_lbl], device=dev, dtype=torch.long)
+                t_ids_t = torch.tensor([t_full], device=dev, dtype=torch.long)
+                t_lbl_t = torch.tensor([t_lbl], device=dev, dtype=torch.long)
+                tail_len = len(gen_ids) + 1
+                t_state = _deterministic_state(
+                    teacher_model, len(t_full), teacher_model.config.d_model, dev,
+                    teacher_model.embedding.weight.dtype, r_seed + 7919,
+                    aligned_tail_len=tail_len, tail_seed=t_seed,
+                )
+                with torch.no_grad(), attention_context(dev), _autocast(dev):
+                    h_teacher, y_t = _supervised_hidden(teacher_model, t_ids_t, t_lbl_t, depth=t_depth, initial_state=t_state)
+                    if frozen_ref is not None and kl_coef > 0.0:
+                        ref_state = _deterministic_state(
+                            frozen_ref, len(s_full), frozen_ref.config.d_model, dev,
+                            frozen_ref.embedding.weight.dtype, r_seed,
+                            aligned_tail_len=tail_len, tail_seed=t_seed,
+                        )
+                        h_ref, _ = _supervised_hidden(frozen_ref, s_ids_t, s_lbl_t, depth=s_depth, initial_state=ref_state)
                     else:
-                        denom = max(1, y_s.numel()) * max(1, n_valid) * grad_accum_prompts
-                    obj = loss_sum / denom
-                obj.backward()
+                        h_ref = None
+                precomputed.append((s_ids_t, s_lbl_t, r_seed, t_seed, tail_len, old_lps, rl_adv, h_teacher.detach(), y_t, h_ref))
 
-            if beh_t is not None and beh_t.numel() == pi_tok_det.numel() and beh_t.numel() > 0:
-                diff_max = float((pi_tok_det - beh_t).abs().max().item())
-                group_replay_max = max(group_replay_max, diff_max)
-                if strict_on_policy and max_replay_tol is not None and diff_max > float(max_replay_tol):
-                    raise RuntimeError(
-                        f'On-policy replay log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol}'
-                    )
-            group_loss += float(obj.detach().item())
-            group_ent += stats['entropy']
-            group_pos += stats['pos_frac']
-            group_tkl += stats['teacher_kl']
-            group_rkl += stats['ref_kl']
+            policy.train()
+            group_loss = group_ent = group_pos = group_tkl = group_rkl = group_replay_max = 0.0
+            n_valid = len(precomputed)
+            for s_ids_t, s_lbl_t, r_seed, t_seed, tail_len, old_lps, rl_adv, h_teacher, y_t, h_ref in precomputed:
+                s_state = _deterministic_state(
+                    policy, s_ids_t.shape[1], policy.config.d_model, dev,
+                    policy.embedding.weight.dtype, r_seed,
+                    aligned_tail_len=tail_len, tail_seed=t_seed,
+                )
+                beh_t = torch.tensor(old_lps, device=dev, dtype=torch.float32) if old_lps is not None else None
+                if strict_on_policy and (
+                    beh_t is None or beh_t.numel() != (s_lbl_t[0, 1:] != -100).sum().item() or not torch.isfinite(beh_t).all()
+                ):
+                    raise RuntimeError(f'Missing, mismatched, or nonfinite rollout behavior log-probabilities in {mode}')
+                with attention_context(dev):
+                    with _autocast(dev):
+                        h_student, y_s = _supervised_hidden(policy, s_ids_t, s_lbl_t, depth=s_depth, initial_state=s_state)
+                        assert y_s.shape == y_t.shape and torch.equal(y_s, y_t), 'Student/teacher target token alignment mismatch'
+                        loss_sum, stats, pi_tok_det = aopd_chunked_token_loss(
+                            h_student, h_teacher, h_ref, y_s,
+                            policy.lm_head.weight, teacher_model.lm_head.weight.detach(),
+                            ref_lm_head=(frozen_ref.lm_head.weight if frozen_ref is not None else None),
+                            behavior_logprobs=(beh_t if (beh_t is not None and beh_t.numel() == y_s.numel()) else None),
+                            rl_adv=rl_adv, mode=mode,
+                            dist_coef=dist_coef, fkl_coef=fkl_coef, kl_coef=kl_coef,
+                            topk_support=topk_support, importance_cap=importance_cap,
+                            use_checkpoint=(dev.type == 'cuda' and eff_ckpt_mode != 'none'),
+                        )
+                        if length_norm == 'fixed':
+                            denom = max(1, max_new_tokens) * max(1, n_valid) * grad_accum_prompts
+                        else:
+                            denom = max(1, y_s.numel()) * max(1, n_valid) * grad_accum_prompts
+                        obj = loss_sum / denom
+                    obj.backward()
 
-        if n_valid == 0:
-            continue
+                if beh_t is not None and beh_t.numel() == pi_tok_det.numel() and beh_t.numel() > 0:
+                    diff_max = float((pi_tok_det - beh_t).abs().max().item())
+                    group_replay_max = max(group_replay_max, diff_max)
+                    if strict_on_policy and max_replay_tol is not None and diff_max > float(max_replay_tol):
+                        raise RuntimeError(
+                            f'On-policy replay log-prob mismatch {diff_max:.4f} exceeded tolerance {max_replay_tol}'
+                        )
+                group_loss += float(obj.detach().item())
+                group_ent += stats['entropy']
+                group_pos += stats['pos_frac']
+                group_tkl += stats['teacher_kl']
+                group_rkl += stats['ref_kl']
 
-        accum_count += 1
-        accum_loss += group_loss
-        accum_ent += group_ent / n_valid
-        accum_pos += group_pos / n_valid
-        accum_tkl += group_tkl / n_valid
-        accum_rkl += group_rkl / n_valid
-        accum_rew += mean_r
-        accum_replay_max = max(accum_replay_max, group_replay_max)
+            if n_valid == 0:
+                continue
 
-        if accum_count >= grad_accum_prompts:
-            _flush_aopd_update()
+            accum_count += 1
+            accum_loss += group_loss
+            accum_ent += group_ent / n_valid
+            accum_pos += group_pos / n_valid
+            accum_tkl += group_tkl / n_valid
+            accum_rkl += group_rkl / n_valid
+            accum_rew += mean_r
+            accum_replay_max = max(accum_replay_max, group_replay_max)
+
+            if accum_count >= grad_accum_prompts:
+                _flush_aopd_update()
 
     _flush_aopd_update()
 

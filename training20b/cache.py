@@ -124,3 +124,44 @@ class QuantizedStaticKVCache(KVCache):
         super().clear()
         self.buffers.clear()
         self._lengths.clear()
+
+
+class BatchedStaticKVCache:
+    """Pre-allocated static KV cache supporting heterogeneous left-padded batches + active compaction."""
+
+    def __init__(self, batch_size: int, n_kv_heads: int, capacity: int, head_dim: int, device, dtype):
+        self.batch_size = int(batch_size)
+        self.n_kv_heads = int(n_kv_heads)
+        self.capacity = int(capacity)
+        self.head_dim = int(head_dim)
+        self.device = device
+        self.dtype = dtype
+        self.position = 0
+        self.buffers: dict[tuple, tuple[torch.Tensor, torch.Tensor]] = {}
+
+    def append(self, key: tuple, k: torch.Tensor, v: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        b, h, s, d = k.shape
+        end = self.position + s
+        if end > self.capacity:
+            raise ValueError(f'BatchedStaticKVCache overflow: {end} > {self.capacity}')
+        if key not in self.buffers:
+            self.buffers[key] = (
+                torch.empty((b, h, self.capacity, d), dtype=self.dtype, device=self.device),
+                torch.empty((b, h, self.capacity, d), dtype=self.dtype, device=self.device),
+            )
+        bk, bv = self.buffers[key]
+        bk[:, :, self.position:end, :].copy_(k)
+        bv[:, :, self.position:end, :].copy_(v)
+        return bk[:, :, :end, :], bv[:, :, :end, :]
+
+    def compact(self, keep_indices: torch.Tensor) -> None:
+        end = self.position
+        for key, (bk, bv) in list(self.buffers.items()):
+            new_bk = torch.empty((keep_indices.numel(), self.n_kv_heads, self.capacity, self.head_dim),
+                                 dtype=self.dtype, device=self.device)
+            new_bv = torch.empty_like(new_bk)
+            if end > 0:
+                new_bk[:, :, :end, :].copy_(bk.index_select(0, keep_indices)[:, :, :end, :])
+                new_bv[:, :, :end, :].copy_(bv.index_select(0, keep_indices)[:, :, :end, :])
+            self.buffers[key] = (new_bk, new_bv)
+        self.batch_size = int(keep_indices.numel())
