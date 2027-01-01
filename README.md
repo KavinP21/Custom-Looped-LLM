@@ -2,7 +2,8 @@
 
 An 850M-parameter Huginn-style looped-depth language model (`2 prelude + 4 weight-shared core × R + 2 coda` layers) pre-trained through **21.85B tokens** (`2K → 8K` YaRN context) and post-trained with **multi-depth SFT+, RPO-DPO, and verifiable Dr. GRPO** on a NVIDIA H100.
 
-**Final weights:** [`huggingface.co/kavin251/850M-Looped`](https://huggingface.co/kavin251/850M-Looped) (`grpo_final.pt`, compact BF16, ~1.7 GB)
+**Final weights:** [`huggingface.co/kavin251/850M-Looped`](https://huggingface.co/kavin251/850M-Looped) (`model.safetensors`, compact BF16, ~1.74 GB, native `AutoModelForCausalLM` with `trust_remote_code=True`)
+**Custom C++20/CUDA & MLX inference engine:** [`github.com/KavinP21/LLM-Inference`](https://github.com/KavinP21/LLM-Inference/tree/looped-850m-cuda) (`looped-850m-cuda` branch)
 
 ---
 
@@ -61,6 +62,20 @@ ARC-Challenge evaluated on the full `1,172`-question test split (`NVIDIA L4`, BF
 | **`R=16`** | 68 | **29.6%** | 31.7% | **15.1 tok/s** | 9.5 tok/s |
 
 *Scope & limitations:* At 21.85B total tokens on 850M unique parameters, factual recall (MMLU) remains data-limited relative to trillion-token models like Qwen 3.5 0.8B; test-time depth scaling gains saturate past `R = 8` because pre-training and post-training focused compute on full-BPTT depths `R ∈ {4, 6, 8}`.
+
+### Custom C++20 / CUDA (SM 8.6) & MLX Serving Performance
+
+Served without PyTorch in the generation loop via [`KavinP21/LLM-Inference`](https://github.com/KavinP21/LLM-Inference/tree/looped-850m-cuda) (Format v4 `.engine` / safetensors). Verified on an **NVIDIA RTX 3070 Ti** (8 GB GDDR6X, 608.1 GB/s, CUDA 13.5) with `cos = 0.99996` prefill logit parity against PyTorch BF16 (`R=8`) and exact token-for-token agreement between naive `Iter 0` and CUDA Graphs `Iter 4`:
+
+| Workload (RTX 3070 Ti, BF16 weights) | `Iter 0` Naive | `Iter 2` KV-Share + Split-K GQA | `Iter 4` + CUDA Graphs | Speedup | Peak BW |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `B=1, R=4` (20 layers, 256 ctx) | 52.0 tok/s | 96.3 tok/s | **103.3 tok/s** | 1.99× | 65.0% |
+| `B=1, R=6` (28 layers, 256 ctx) | 37.4 tok/s | 69.8 tok/s | **73.1 tok/s** | 1.95× | 62.9% |
+| `B=1, R=8` (36 layers, 256 ctx) | 29.3 tok/s | 54.5 tok/s | **63.3 tok/s** | 2.16× | 69.2% |
+| `B=8, R=8` (36 layers, 256 ctx) | 207.7 tok/s | 326.5 tok/s | **333.0 tok/s** | 1.60× | 48.2% |
+| `B=4, R=8` (36 layers, 1536 ctx) | 37.9 tok/s | **135.5 tok/s** | 123.6 tok/s | 3.58× | 38.0% |
+
+On Apple M3 Max (MLX/Metal backend with `mx.compile`-fused Sandwich RMSNorm/SwiGLU/YaRN RoPE and hoisted split-adapter `Q = H W_h^T`), single-stream decode reaches **~39 tok/s** at `R=4` and **~34 tok/s** at `R=8` with `0.038` mean BF16 logit diff vs. PyTorch.
 
 ---
 
