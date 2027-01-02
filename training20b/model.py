@@ -11,8 +11,45 @@ from torch import nn
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
 from .enhancements import HaltingGate, LearnedInitState, PerLoopCoreAdapters
+from .fp8 import convert_model_to_fp8
 from .reference.config import ModelConfig
-from .reference.model import RecurrentDepthLM, CausalSelfAttention, apply_rope, _rotate_half
+from .reference.model import (
+    CausalSelfAttention,
+    GatedMLP,
+    RMSNorm,
+    RecurrentDepthLM,
+    SandwichBlock,
+    _rotate_half,
+    apply_rope,
+)
+from .triton_kernels import (
+    fused_linear_cross_entropy_sum,
+    triton_add_rms_norm,
+    triton_available,
+    triton_rms_norm,
+    triton_swiglu,
+)
+
+
+class FusedRMSNorm(RMSNorm):
+    def forward(self, x):
+        return triton_rms_norm(x, self.weight, self.eps)
+
+
+class FusedGatedMLP(GatedMLP):
+    def forward(self, x):
+        return self.down_proj(triton_swiglu(self.gate_up(x)))
+
+
+class FusedSandwichBlock(SandwichBlock):
+    def forward(self, x, cos, sin, *, attention_mask=None, cache=None, cache_key=None):
+        attn_out = self.attention(
+            self.norm1(x), cos, sin,
+            attention_mask=attention_mask, cache=cache, cache_key=cache_key,
+        )
+        x = triton_add_rms_norm(x, attn_out, self.norm2.weight, self.norm2.eps)
+        mlp_out = self.mlp(self.norm3(x))
+        return triton_add_rms_norm(x, mlp_out, self.norm4.weight, self.norm4.eps)
 
 
 def _apply_rope_single(x, cos, sin):
@@ -223,14 +260,65 @@ class TrainingModel(RecurrentDepthLM):
         self.rope_sin = (angles.sin() * magnitude).to(self.embedding.weight.device)
         self.config.block_size = length
 
-    def configure_runtime(self, checkpoint_mode='core', compile_core=False):
+    def configure_runtime(self, checkpoint_mode='core', compile_core=False, *, fullgraph=True):
         if checkpoint_mode not in ('core', 'block', 'none'):
             raise ValueError('Unknown checkpoint mode')
         self.checkpoint_mode = checkpoint_mode
         # Recurrence is outside the compiled graph: changing R does not unroll or
         # recompile an entire model. Fixed length/batch variants are profiled first.
-        self._core_callable = (torch.compile(self._core_plain, fullgraph=True, dynamic=False)
+        self._core_callable = (torch.compile(self._core_plain, fullgraph=fullgraph, dynamic=False)
                                if compile_core else self._core_plain)
+
+    def enable_fast_training(
+        self,
+        *,
+        use_triton: bool = True,
+        use_fp8: bool = False,
+        fp8_backend: str = 'auto',
+        fp8_recipe: str = 'tensorwise',
+        checkpoint_mode: str = 'none',
+        compile_core: bool = False,
+        fused_ce: bool = True,
+    ) -> dict:
+        """Enable fused Triton SandwichBlock ops, Hopper FP8 GEMMs, fused CE, and torch.compile.
+
+        Preserves 100% checkpoint state_dict compatibility (no parameter names change).
+        """
+        triton_active = False
+        if use_triton:
+            for block in (*self.prelude, *self.core, *self.coda):
+                block.__class__ = FusedSandwichBlock
+                block.norm1.__class__ = FusedRMSNorm
+                block.norm2.__class__ = FusedRMSNorm
+                block.norm3.__class__ = FusedRMSNorm
+                block.norm4.__class__ = FusedRMSNorm
+                block.mlp.__class__ = FusedGatedMLP
+            self.final_norm.__class__ = FusedRMSNorm
+            triton_active = triton_available()
+
+        fp8_active = 'off'
+        if use_fp8:
+            fp8_active = convert_model_to_fp8(self, backend=fp8_backend, recipe=fp8_recipe)
+
+        if fused_ce:
+            self.loss_backend = 'fused'
+        # Custom autograd.Function Triton/native-FP8 ops require fullgraph=False under Dynamo;
+        # pure Inductor BF16 or torchao float8 compiles cleanly with fullgraph=True.
+        allow_fullgraph = (not use_triton) and (not fp8_active.startswith('native:'))
+        self.configure_runtime(
+            checkpoint_mode=checkpoint_mode,
+            compile_core=compile_core,
+            fullgraph=allow_fullgraph,
+        )
+        return {
+            'triton_enabled': bool(use_triton),
+            'triton_cuda_active': triton_active,
+            'fp8': fp8_active,
+            'checkpoint_mode': self.checkpoint_mode,
+            'compile_core': bool(compile_core),
+            'fullgraph': allow_fullgraph,
+            'loss_backend': self.loss_backend,
+        }
 
     def _core_plain(self, state, embedded, cos, sin):
         state = self.adapter(torch.cat((state, embedded), -1))
@@ -409,6 +497,10 @@ class TrainingModel(RecurrentDepthLM):
             h_flat, labels_flat = h_flat[supervised], labels_flat[supervised]
             if labels_flat.numel() == 0:
                 return h_flat.sum().float() * 0 + self.lm_head.weight.reshape(-1)[0].float() * 0
+        if self.training and self.loss_backend == 'fused':
+            return fused_linear_cross_entropy_sum(
+                h_flat, self.lm_head.weight, labels_flat, ignore_index=-100, chunk_tokens=chunk_tokens,
+            )
         if self.training and self.loss_backend == 'linear':
             amp = torch.is_autocast_enabled(h_flat.device.type)
             dtype = torch.get_autocast_dtype(h_flat.device.type) if amp else h_flat.dtype
